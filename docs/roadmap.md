@@ -2,19 +2,45 @@
 
 ## Current Status
 
-- Status as of: 2026-11-17 (Europe/Moscow).
+- Status as of: 2026-11-25 (Europe/Moscow).
 - Released: **0.12.0 (37)**, tag `v0.12.0` / `023242b`, published stable/latest 2026-11-16T21:06:13Z; previous stable **0.11.1 (36)** / `5bc877b`. Accepted application behavior for 0.11.1 stays frozen at `f0cff02`. PR [#41](https://github.com/kestgalax/carrottype/pull/41) merged as `f70a976`.
-- Active work: remove unused Motion OS consumer tooling and refresh the public README / product-intent status for published **0.12.0** (mic priority sheet, typing-speed, live draft). Motion OS is no longer a release gate or dogfood target here.
+- Active work: **personal exact dictation replacements** on `kestgalax/exact-dictation-replacements`, based on local `main` `5605671c95b881a71a4173573a600b1c59b915cc`. Literal local pairs apply to final dictation in Off/Light/model paths; no version or publication selected.
 - Authorized: none for a new app version. AIDOS stays **private maintainer tooling** — no public cross-promo from CarrotType; schema 2 / `contractVersion: 2` / domain specs remain deferred opt-in.
 - Blocked: none.
-- Last verified: published 0.12.0 evidence remains as recorded below; this change is docs/tooling removal only (no Swift).
-- Next action: land the Motion OS removal; then collect feedback on microphone priority/failover. No further implementation stage or version is selected. [Spec](specs/tasks/smart-mic-priority.md), [sheet design](superpowers/specs/2026-11-16-mic-priority-sheet-design.md).
+- Last verified: feature branch targeted formatting/AppState/native-settings regressions and an arm64 Debug build pass; independent testing/review and owner manual pairs remain separate stages.
+- Next action: independent test in an isolated Test profile, then own real-pair checks and any review fixes. No further implementation stage or version is selected. Historical mic-priority spec: [Spec](specs/tasks/smart-mic-priority.md), [sheet design](superpowers/specs/2026-11-16-mic-priority-sheet-design.md).
 
 ## Motion OS removed (2026-11-17)
 
 Motion OS dogfood (`motion/`, `motion.config.json`, `scripts/run-motion.mjs`, `ops/release-motion.md`, `ops/motion-tooling.md`, `.agents/skills/carrottype-release-motion/`) is removed from this repository. Release assets stay DMG / signed ZIP / `appcast.xml` only. Historical release notes that mention a waived 0.12.0 demo remain factual; do not restore the consumer without a new maintainer decision.
 
 Everything below is retained historical release history unless it explicitly refers to this block.
+
+## Personal exact dictation replacements — implementation for review (2026-11-25)
+
+Base: local `main` `5605671c95b881a71a4173573a600b1c59b915cc`; branch
+`kestgalax/exact-dictation-replacements`. Settings → Dictation → Exact controls gains a collapsed
+**Personal replacements (N)** row after removed words with literal add/edit/delete, Return/Save
+commit, Escape/Cancel and immediate delete; reset clears the list and says so. Pairs persist in the
+existing `carrottype.dictationRules.v1` payload, absent means empty, malformed rows are dropped
+per-element without resetting legacy rules, the first canonical duplicate wins, ids are made unique
+in memory, and load never rewrites the profile. Bounds: 64 pairs, 128 trigger graphemes, 256
+replacement graphemes; overflow is explained rather than truncated.
+
+Matching is NFC + fixed-locale Unicode case folding by grapheme, flexible Tab/Zs separators, literal
+punctuation, word boundaries, protected code/URL/email/technical ranges, earliest/longest
+non-overlapping selection and no rescan. Word removal runs first. Triggers become session-only tokens
+before Light/model work and the exact RHS is restored after the case/final-period controls; helper
+requests carry no pair list. A dropped/duplicated/reordered/recased/code-moved token rejects the
+model result to visible Light with `rejected`; tokens and pairs never reach UI/logs/history. Off,
+Light and model paths insert the literal RHS; live draft, Translate/Custom and delivery are
+unchanged. ADR-018 is amended; no new engine, dependency, network sink, permission or version.
+
+Verification on this branch: `scripts/verify-formatting-rules.sh` (persistence/limits, acceptance
+table, protected ranges, overlaps/chains, exact Off/Light/model RHS, token corruption fallback),
+`scripts/verify-formatting-app.py` (actual AppState trial/persistence/edit/delete/reset), setup and
+session-lifecycle regressions, native whole-Settings layout checks, and an arm64 Debug build.
+Independent test/review, real owner pairs and any release decision remain separate.
 
 ## Historical status — 0.11.1 closeout (retained)
 

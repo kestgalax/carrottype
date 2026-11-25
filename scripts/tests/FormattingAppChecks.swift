@@ -147,8 +147,37 @@ private struct ThemeReadingView: View {
         precondition(state.formattingTrialOutcome?.exactRulesApplied == true)
         precondition(DictationRules.load(defaults: defaults).lowercaseFirstLetter)
         state.clearFormattingTrial()
+        var replacementRules = DictationRules()
+        replacementRules.replacements = [
+            DictationReplacement(id: "p1", trigger: "каррот тайп", replacement: "CarrotType"),
+            DictationReplacement(id: "p2", trigger: "blue fox", replacement: "BlueFox"),
+        ]
+        state.dictationRules = replacementRules
+        precondition(DictationRules.load(defaults: defaults).replacements.count == 2)
+        for mode in [CleanupMode.off, .light, .gemma] {
+            state.modelManager.selectCleanup(mode)
+            state.runFormattingTrial("Ну, каррот тайп в blue fox!")
+            let replacementDeadline = Date().addingTimeInterval(20)
+            while state.isFormattingTrialRunning && Date() < replacementDeadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            }
+            precondition(!state.isFormattingTrialRunning && !state.updates.installationGate.isBusy)
+            precondition(state.formattingTrialResult == "Ну, CarrotType в BlueFox!",
+                           "\(mode) trial → \(state.formattingTrialResult ?? "nil")")
+            precondition(state.formattingTrialOutcome?.exactRulesApplied == true)
+            precondition(!(state.formattingTrialResult ?? "").contains("CtExactRepl"))
+            state.clearFormattingTrial()
+        }
+        var editedRules = state.dictationRules
+        editedRules.replacements[1].replacement = "BF"
+        state.dictationRules = editedRules
+        precondition(DictationRules.load(defaults: defaults).replacements[1].replacement == "BF")
+        editedRules.replacements.removeAll { $0.id == "p1" }
+        state.dictationRules = editedRules
+        precondition(DictationRules.load(defaults: defaults).replacements.map(\.id) == ["p2"])
         state.dictationRules = DictationRules()
-        print("PASS actual first-letter trial: persisted switch, only initial letter changes, rest of case preserved")
+        precondition(DictationRules.load(defaults: defaults).replacements.isEmpty)
+        print("PASS actual replacement trial: Off/Light/model fallback exact RHS, persistence through edit/delete/reset, no marker leakage")
         // Missing/invalid local fixture model must fall back, never publish partial output.
         state.modelManager.selectCleanup(.gemma)
         state.runFormattingTrial("Ну ты и молодец")

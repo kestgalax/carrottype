@@ -5290,6 +5290,363 @@
         }
       }
     },
+    "rules.replacements_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Личные замены (%d)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personal replacements (%d)"
+          }
+        }
+      }
+    },
+    "rules.replacements_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Совпавшая фраза заменяется при каждом употреблении в итоговой диктовке. Распознанное и вставка — буквальные строки."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A matched phrase is replaced at every occurrence in the final dictation. The recognized phrase and replacement are literal strings."
+          }
+        }
+      }
+    },
+    "rules.replacements_empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пока нет пар. Добавьте фразу и точную вставку."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No pairs yet. Add a phrase and its exact replacement."
+          }
+        }
+      }
+    },
+    "rules.replacements_trigger": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распознано"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognized"
+          }
+        }
+      }
+    },
+    "rules.replacements_result": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставить"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert"
+          }
+        }
+      }
+    },
+    "rules.replacements_add": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить замену"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add replacement"
+          }
+        }
+      }
+    },
+    "rules.replacements_edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменить"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        }
+      }
+    },
+    "rules.replacements_delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        }
+      }
+    },
+    "rules.replacements_save": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "rules.replacements_cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отмена"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "rules.replacements_literal": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заменяется и буквальное употребление этой фразы. Чтобы сохранить её, временно удалите пару или измените вставку."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A literal use of the same phrase is replaced too. To keep it, temporarily delete the pair or change the insertion."
+          }
+        }
+      }
+    },
+    "rules.replacements_example": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пример: «blue fox» → «BlueFox». Регистр внутри фразы не важен; склонения добавляйте отдельными парами."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Example: “blue fox” → “BlueFox”. Matching ignores case; add inflected forms as separate pairs."
+          }
+        }
+      }
+    },
+    "rules.replacements_err_empty_trigger": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите распознанную фразу."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the recognized phrase."
+          }
+        }
+      }
+    },
+    "rules.replacements_err_empty_result": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите точную вставку."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the exact replacement."
+          }
+        }
+      }
+    },
+    "rules.replacements_err_control": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переносы строк и управляющие символы не поддерживаются. В распознанной фразе можно использовать табуляцию как разделитель."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line breaks and control characters are not supported. Tab is allowed as a separator in the recognized phrase."
+          }
+        }
+      }
+    },
+    "rules.replacements_err_trigger_long": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распознанная фраза: не более %d графем."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recognized phrase: at most %d graphemes."
+          }
+        }
+      }
+    },
+    "rules.replacements_err_result_long": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставка: не более %d графем."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replacement: at most %d graphemes."
+          }
+        }
+      }
+    },
+    "rules.replacements_err_edge": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фраза должна начинаться и заканчиваться буквой или цифрой."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The phrase must start and end with a letter or digit."
+          }
+        }
+      }
+    },
+    "rules.replacements_err_identical": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пара ничего не меняет: распознанное и вставка совпадают."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This pair changes nothing: the recognized phrase and replacement are identical."
+          }
+        }
+      }
+    },
+    "rules.replacements_err_duplicate": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Такая распознанная фраза уже есть. Измените существующую пару."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This recognized phrase already exists. Edit the existing pair."
+          }
+        }
+      }
+    },
+    "rules.replacements_err_limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Достигнут предел: %d пар."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit reached: %d pairs."
+          }
+        }
+      }
+    },
     "rules.title": {
       "extractionState": "manual",
       "localizations": {
@@ -5483,13 +5840,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сбросить правила"
+            "value": "Сбросить правила и личные замены"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reset rules"
+            "value": "Reset rules and personal replacements"
           }
         }
       }

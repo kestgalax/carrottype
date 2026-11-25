@@ -53,6 +53,7 @@ guard request.v == CleanupHelperProtocol.version,
       !(request.purpose == "transform" && (request.instructions?.isEmpty != false || request.dictationRules != nil)),
       (request.dictationRules?.customRules.count ?? 0) <= DictationRules.customLimit,
       (request.dictationRules?.removedWords.count ?? 0) <= 500,
+      request.dictationRules?.replacements.isEmpty != false,
       request.mode == "smart" || request.mode == "smartPlus" || request.mode == "gemma"
 else {
     failInvalid()

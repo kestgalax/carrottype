@@ -5,7 +5,14 @@ struct FormattingRulesSection: View {
     let locale: Locale
     @State private var showTrial = false
     @State private var trialInput = ""
+    @State private var showReplacements = false
+    @State private var replacementDraftID: String?
+    @State private var isAddingReplacement = false
+    @State private var replacementTrigger = ""
+    @State private var replacementValue = ""
+    @State private var replacementIssue: DictationReplacementIssue?
     private var usesModel: Bool { appState.modelManager.cleanupMode.usesMLXHelper }
+    private var isEditingReplacement: Bool { isAddingReplacement || replacementDraftID != nil }
     private func t(_ key: String) -> String { L10n.t(key, locale: locale) }
 
     var body: some View {
@@ -18,6 +25,7 @@ struct FormattingRulesSection: View {
                 Text(String(format: t("rules.words_active"), ExactDictationRules.words(appState.dictationRules).joined(separator: ", ")))
                     .font(.caption).foregroundStyle(.secondary)
             }
+            replacementsSection
             Toggle(t("rules.lowercase"), isOn: $appState.dictationRules.lowercase)
             Toggle(t("rules.first_lowercase"), isOn: $appState.dictationRules.lowercaseFirstLetter)
                 .disabled(appState.dictationRules.lowercase)
@@ -92,6 +100,158 @@ struct FormattingRulesSection: View {
         } header: { Text(t("rules.title")) }
         footer: { Text(t("rules.next_session")).font(.caption) }
         .onDisappear { appState.clearFormattingTrial() }
+    }
+
+    // MARK: - Personal replacements
+
+    private var replacementsSection: some View {
+        DisclosureGroup(isExpanded: $showReplacements) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(t("rules.replacements_hint")).font(.caption).foregroundStyle(.secondary)
+                if appState.dictationRules.replacements.isEmpty && !isEditingReplacement {
+                    Text(t("rules.replacements_empty")).font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(appState.dictationRules.replacements) { pair in
+                    if replacementDraftID == pair.id {
+                        replacementEditor
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(pair.trigger).lineLimit(1).truncationMode(.middle)
+                            Text("→").foregroundStyle(.secondary)
+                            Text(pair.replacement).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 8)
+                            Button(t("rules.replacements_edit")) { beginEditing(pair) }
+                                .buttonStyle(.borderless)
+                            Button(t("rules.replacements_delete"), role: .destructive) { delete(pair) }
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                if isAddingReplacement {
+                    replacementEditor
+                } else if !isEditingReplacement {
+                    Button(t("rules.replacements_add")) { beginAdding() }
+                        .disabled(appState.dictationRules.replacements.count >= DictationReplacementRules.maxPairs)
+                }
+                if let replacementIssue {
+                    Text(issueText(replacementIssue)).font(.caption).foregroundStyle(.red)
+                }
+                Text(t("rules.replacements_literal")).font(.caption).foregroundStyle(.secondary)
+                Text(t("rules.replacements_example")).font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.top, 4)
+        } label: {
+            Text(String(format: t("rules.replacements_title"), appState.dictationRules.replacements.count))
+        }
+        .onChange(of: showReplacements) { _, expanded in
+            if !expanded { cancelReplacementEdit() }
+        }
+    }
+
+    private var replacementEditor: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(t("rules.replacements_trigger")).font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(t("rules.replacements_result")).font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 8) {
+                TextField(t("rules.replacements_trigger"), text: $replacementTrigger)
+                    .accessibilityLabel(t("rules.replacements_trigger"))
+                    .onSubmit { saveReplacement() }
+                    .onChange(of: replacementTrigger) { _, _ in replacementIssue = nil }
+                TextField(t("rules.replacements_result"), text: $replacementValue)
+                    .accessibilityLabel(t("rules.replacements_result"))
+                    .onSubmit { saveReplacement() }
+                    .onChange(of: replacementValue) { _, _ in replacementIssue = nil }
+            }
+            HStack(spacing: 8) {
+                Text("\(replacementTrigger.count)/\(DictationReplacementRules.maxTriggerGraphemes)")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("\(replacementValue.count)/\(DictationReplacementRules.maxReplacementGraphemes)")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(t("rules.replacements_save")) { saveReplacement() }
+                Button(t("rules.replacements_cancel")) { cancelReplacementEdit() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .onExitCommand { cancelReplacementEdit() }
+    }
+
+    private func beginAdding() {
+        guard appState.dictationRules.replacements.count < DictationReplacementRules.maxPairs else {
+            replacementIssue = .limit
+            return
+        }
+        replacementDraftID = nil
+        isAddingReplacement = true
+        replacementTrigger = ""
+        replacementValue = ""
+        replacementIssue = nil
+    }
+
+    private func beginEditing(_ pair: DictationReplacement) {
+        replacementDraftID = pair.id
+        isAddingReplacement = false
+        replacementTrigger = pair.trigger
+        replacementValue = pair.replacement
+        replacementIssue = nil
+    }
+
+    private func cancelReplacementEdit() {
+        replacementDraftID = nil
+        isAddingReplacement = false
+        replacementTrigger = ""
+        replacementValue = ""
+        replacementIssue = nil
+    }
+
+    private func saveReplacement() {
+        let trigger = DictationReplacementRules.trimmingHorizontalEdges(replacementTrigger)
+        let replacement = DictationReplacementRules.trimmingHorizontalEdges(replacementValue)
+        if let issue = DictationReplacementRules.validate(
+            trigger: trigger, replacement: replacement,
+            existing: appState.dictationRules.replacements, editingID: replacementDraftID
+        ) {
+            replacementIssue = issue
+            return
+        }
+        var rules = appState.dictationRules
+        if let id = replacementDraftID,
+           let index = rules.replacements.firstIndex(where: { $0.id == id }) {
+            rules.replacements[index].trigger = trigger
+            rules.replacements[index].replacement = replacement
+        } else {
+            rules.replacements.append(DictationReplacement(trigger: trigger, replacement: replacement))
+        }
+        appState.dictationRules = rules
+        cancelReplacementEdit()
+    }
+
+    private func delete(_ pair: DictationReplacement) {
+        var rules = appState.dictationRules
+        rules.replacements.removeAll { $0.id == pair.id }
+        appState.dictationRules = rules
+        if replacementDraftID == pair.id { cancelReplacementEdit() }
+    }
+
+    private func issueText(_ issue: DictationReplacementIssue) -> String {
+        switch issue {
+        case .emptyTrigger: return t("rules.replacements_err_empty_trigger")
+        case .emptyReplacement: return t("rules.replacements_err_empty_result")
+        case .controlCharacters: return t("rules.replacements_err_control")
+        case .triggerTooLong:
+            return String(format: t("rules.replacements_err_trigger_long"), DictationReplacementRules.maxTriggerGraphemes)
+        case .replacementTooLong:
+            return String(format: t("rules.replacements_err_result_long"), DictationReplacementRules.maxReplacementGraphemes)
+        case .triggerEdge: return t("rules.replacements_err_edge")
+        case .identical: return t("rules.replacements_err_identical")
+        case .duplicate: return t("rules.replacements_err_duplicate")
+        case .limit:
+            return String(format: t("rules.replacements_err_limit"), DictationReplacementRules.maxPairs)
+        }
     }
 
     private var summary: [String] {

@@ -140,6 +140,33 @@ Business tone has a separate prompt but the same helper/purpose and content guar
 
 The optional `lowercaseFirstLetter` control is another final exact operation: only the first prose letter changes; the rest retains case. Protected starts stay unchanged, full-prose lowercase takes precedence, old saved settings default this new key false. No helper prompt or transform change.
 
+### Personal exact dictation replacements — pre-release prototype (2026-11-25)
+
+`DictationRules` also carries an ordered bounded list of literal `id`/`trigger`/`replacement` pairs
+inside the existing `carrottype.dictationRules.v1` JSON (64 pairs, 128 trigger graphemes, 256
+replacement graphemes). Legacy payloads default the field to empty; malformed rows are dropped
+individually without resetting other saved rules, the first canonical duplicate wins, ids become
+unique in memory, and loading never rewrites the profile. Settings → Dictation → Exact controls
+shows a collapsed **Personal replacements (N)** row after removed words with literal add/edit/delete
+fields, local draft commit on Return/Save, Escape/Cancel and immediate delete. Reset also clears the
+list and says so.
+
+Matching is grapheme-based over NFC + fixed-locale Unicode case folding. Runs of Tab/Unicode Zs are
+interchangeable inside a trigger; punctuation is literal; the trigger must start and end with a
+letter or digit. Boundaries reject adjacent letters, marks, numbers, underscore, the two apostrophes
+and the three hyphen variants; em dashes and quotes are boundaries. Code, URL, email and technical
+tokens keep the existing protected-prose treatment. Earliest start, then longest range, non-overlap
+and first-valid-duplicate selection are deterministic; restored values are never rescanned.
+
+Explicit word removal runs first, then triggers are located and replaced by session-only technical
+tokens before Light/model formatting. Exact case/final-period controls run on that tokenized text,
+and one-pass slice assembly writes the literal replacement afterwards. The helper receives no pair
+list (and rejects one if present). The host rejects a model result that drops, duplicates,
+reorders, recases or moves a token into protected code/URL, shows the existing visible Light fallback
+with the `rejected` reason, and never exposes tokens or pairs in UI, logs, pasteboard, history or
+statistics. Off, Light and model paths therefore insert the exact right-hand side while surrounding
+prose still follows the exact controls. Live draft, Translate/Custom and generic text insertion are
+unchanged; there is no new engine, dependency, network sink, permission or learning.
 
 ## Launch at login — 0.8.1 (ADR-019)
 

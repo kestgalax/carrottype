@@ -22,7 +22,9 @@ actor QwenCleanupEngine: CleanupEngine {
     private static let timeoutNanoseconds: UInt64 = 120_000_000_000
 
     func formatDictation(text: String, mode: CleanupMode, modelDirectory: URL?, rules: DictationRules) async throws -> String {
-        try await run(text: text, mode: mode, modelDirectory: modelDirectory, instructions: nil, rules: rules.normalized)
+        // Personal triggers are already tokenized in the host; the helper never needs the pair list.
+        try await run(text: text, mode: mode, modelDirectory: modelDirectory, instructions: nil,
+                      rules: rules.normalized.withoutPersonalReplacements)
     }
 
     func cleanup(text: String, mode: CleanupMode, modelDirectory: URL?, instructions: String?) async throws -> String {
