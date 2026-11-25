@@ -627,7 +627,7 @@ final class ModelManager: ObservableObject {
     /// explicit host, no user token) while production keeps the SDK's environment-based default.
     private nonisolated var attemptHubClientFactory: (@Sendable (URLSession) -> HubClient)? {
         #if DEBUG
-        if let testHubClientFactory { return testHubClientFactory }
+        if let test = Self.testHubClientFactory { return test }
         #endif
         return hubClientFactory
     }
@@ -856,7 +856,6 @@ final class ModelManager: ObservableObject {
     /// True only for a direct child of this profile's models root that is not itself a symlink.
     /// Used before a download so a substituted package path cannot redirect writes/reads.
     nonisolated static func isSafePackageDirectory(_ directory: URL, modelsRoot: URL) -> Bool {
-        let fm = FileManager.default
         if let values = try? directory.resourceValues(forKeys: [.isSymbolicLinkKey]),
            values.isSymbolicLink == true {
             return false
