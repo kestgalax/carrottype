@@ -73,7 +73,7 @@ private struct TransformBindingEditor: View {
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
-            editor.padding(.top, 8)
+            editor
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
@@ -96,6 +96,7 @@ private struct TransformBindingEditor: View {
             }
             .padding(.vertical, 4)
         }
+        .disclosureGroupStyle(FullRowDisclosureGroupStyle(locale: locale))
         .onChange(of: expanded) { _, isExpanded in
             if !isExpanded { cancelHotkeyCaptureIfNeeded() }
         }

@@ -54,6 +54,7 @@ struct FormattingRulesSection: View {
                         Text(appState.dictationRules.customRules).textSelection(.enabled)
                     }
                 }
+                .disclosureGroupStyle(FullRowDisclosureGroupStyle(locale: locale))
             } else {
                 Text(t("rules.no_model")).font(.caption).foregroundStyle(.secondary)
             }
@@ -89,6 +90,7 @@ struct FormattingRulesSection: View {
                     }
                 }
             }
+            .disclosureGroupStyle(FullRowDisclosureGroupStyle(locale: locale))
         } header: { Text(t("rules.title")) }
         footer: { Text(t("rules.next_session")).font(.caption) }
         .onDisappear { appState.clearFormattingTrial() }
