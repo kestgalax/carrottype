@@ -64,6 +64,14 @@ and 500-character inputs are rejected visibly. The persisted comma/newline `remo
 old saved lists and removal logic are unchanged. A real anonymized-profile Settings snapshot is
 under `dist/.builds.noindex/RemovedWords-Native-Review/native/settings-dictation-ru-light-exact.png`.
 
+Expanded-sections follow-up (2026-11-26): **Always remove words (N)** and **Personal replacements
+(N)** are independent full-row disclosures that start collapsed even with saved content; both can be
+open together. The pair section exposes Recognized → Insert and + Add immediately, adds on
+click/Return with two valid fields, clears and refocuses the first field, and keeps editing/cancel/
+delete plus the existing validation and saved format. Create/edit drafts survive collapsing or
+switching sections. RU/EN collapsed and expanded screenshots at 720 pt are generated on anonymized
+settings: `dist/.builds.noindex/Sections-Native-Review/rules-fixture/rules-{ru,en}-{collapsed,expanded}.png`.
+
 ## Historical status — 0.11.1 closeout (retained)
 
 Milestone 0–2 vertical slice shipped; **release 0.11.1 (36)** is published stable/latest as a metadata-only bugfix for update-note language alignment, the explained download-toggle dependency and quit draining for install-on-quit; accepted application behavior stays frozen at `f0cff02`. **Release 0.11.0 (35)** with the Settings organization (General / Dictation / Text actions) remains the prior release. **GitHub Release `v0.9.0`**: Dynamic Island Full/default, Minimal and Menu-bar-only modes. **v0.8.2**: cumulative release notes across skipped versions. **v0.8.1**: opt-in launch at macOS sign-in. **v0.8.0**: exact dictation rules including first-sentence lowercase, text trial, two offered cleanup models and System/Light/Dark. **v0.7.0**: native settings, accessibility/confirmation polish and selected carrot-microphone A brand. **v0.6.2**: coordinated dictation lifecycle, awaited teardown and generation-safe live draft; production regressions. **v0.6.1**: offline What’s New, structured localized signed update notes and persistent version access. **v0.6.0**: guided setup/local trial, compact bindings and formatting feedback. **v0.5.0**: signed in-app GitHub updates (ADR-017). **v0.4.0**: Ultra-only dictation, explicit migration and optional legacy-model cleanup (ADR-016). **v0.3.10**: dictation recovery, clipboard safety, visible errors and helper IPC reliability. **v0.3.9**: parallel Wave Link unmute + live-draft auto language / silence hygiene. **v0.3.8**: Storage UX — installed packages + catalog-scoped HF download cache clear. **v0.3.7**: Secure Coding hardening (ADR-015). **v0.3.6**: recorder-first live draft. **v0.3.5**: Escape cancel Copy capsule. **v0.3.4** live draft (ADR-014). **v0.3.3** Parakeet Ultra. **v0.3.2** Statistics characters + WPM. **v0.3.1** hid DMG folders. **v0.3.0** usage stats (ADR-013). **v0.2.2** Walkie-talkie. **v0.2.1** custom DMG window. **v0.2.0** Selection Transform (ADR-012).

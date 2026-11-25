@@ -143,26 +143,29 @@ The optional `lowercaseFirstLetter` control is another final exact operation: on
 ### Personal exact dictation replacements — pre-release prototype (2026-11-25)
 
 Settings → Dictation → **Formatting rules** keeps the single outer section heading. The former
-inner "Exact controls" heading is removed; its useful model-independent hint appears once as a
-secondary caption at the start of the exact-rules content. Removed words use a native list editor:
-one rounded word field plus a bordered **Add** button in the same row, Return/click adding one whole
-word, clearing the field and keeping focus; added words appear as compact removable chips. Empty,
-duplicate, multi-word/symbol, 32-word and 500-character cases are rejected without polluting the
-list. The persisted comma/newline `removedWords` contract and existing exact-word removal are
-unchanged; old lists still load and display, and other editors are untouched.
+inner "Exact controls" heading is removed; its useful model-independent hint appears once in the
+section footer with explicit scope. **Always remove words (N)** and **Personal replacements (N)** are
+two independent `FullRowDisclosureGroupStyle` rows: both start collapsed even with non-empty lists,
+show a live count, toggle from the chevron/title/empty header space, and may be open together. Their
+bodies are separate siblings, so fields, Add/Delete, selection, Return/Escape and other controls
+keep their own actions. The Text actions pane is unchanged here.
+
+The words body is a native list editor: one rounded word field plus a bordered **Add** button in the
+same row, Return/click adding one whole word, clearing the field and keeping focus; added words
+appear as compact removable chips. Empty, duplicate, multi-word/symbol, 32-word and 500-character
+cases are rejected without polluting the list. The persisted comma/newline `removedWords` contract
+and existing exact-word removal are unchanged; old lists still load and display.
 
 `DictationRules` also carries an ordered bounded list of literal `id`/`trigger`/`replacement` pairs
 inside the existing `carrottype.dictationRules.v1` JSON (64 pairs, 128 trigger graphemes, 256
 replacement graphemes). Legacy payloads default the field to empty; malformed rows are dropped
 individually without resetting other saved rules, the first canonical duplicate wins, ids become
-unique in memory, and loading never rewrites the profile. Settings → Dictation → Exact controls
-shows a collapsed **Personal replacements (N)** row after removed words with literal add/edit/delete
-fields, local draft commit on Return/Save, Escape/Cancel and immediate delete. Reset also clears the
-list and says so. Every disclosure row in this exact-rules block uses the shared
-`FullRowDisclosureGroupStyle`: the chevron, label/counter and empty trailing header space are one
-standard button with one keyboard/VoiceOver action; the body is a separate sibling, so Add/Delete,
-fields, selection, Return/Escape and other controls stay independent. The same style already owned
-by the R7 Test branch is reused; the Text actions pane is unchanged here.
+unique in memory, and loading never rewrites the profile. When **Personal replacements** is expanded,
+the **Recognized → Insert** create row and **Add** are immediately available; click/Return with two
+valid fields appends one pair, clears the fields and returns focus to the first. Existing pairs
+retain inline edit/cancel/delete and the previous validation. Collapsing/reopening either section or
+switching between them does not discard the create draft; only an explicit edit cancel clears that
+edit. Reset also clears both lists and says so.
 
 Matching is grapheme-based over NFC + fixed-locale Unicode case folding. Runs of Tab/Unicode Zs are
 interchangeable inside a trigger; punctuation is literal; the trigger must start and end with a

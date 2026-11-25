@@ -5381,13 +5381,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Добавить замену"
+            "value": "Добавить"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add replacement"
+            "value": "Add"
           }
         }
       }
@@ -6340,6 +6340,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "The list exceeds the %d-character limit."
+          }
+        }
+      }
+    },
+    "rules.replacements_add_accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить замену"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add replacement"
+          }
+        }
+      }
+    },
+    "rules.removed_words_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Всегда удалять слова (%d)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always remove words (%d)"
           }
         }
       }
