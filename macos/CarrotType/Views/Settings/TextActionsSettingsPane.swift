@@ -129,7 +129,7 @@ private struct TransformBindingEditor: View {
                         .disabled(true)
                 }
                 ForEach(choices) { choice in
-                    Text(modelLabel(for: choice)).tag(choice)
+                    Text(appState.transformChoiceTitle(choice, locale: locale)).tag(choice)
                 }
             }
             if appState.resolveTransformModel(for: current).effective == nil {
@@ -199,13 +199,6 @@ private struct TransformBindingEditor: View {
                 appState.setTransformModel(for: current, choice: choice)
             }
         )
-    }
-
-    /// “Recommended for translation” hint on the Translate-only package row.
-    private func modelLabel(for choice: TransformModelChoice) -> String {
-        let title = appState.transformChoiceTitle(choice, locale: locale)
-        guard choice.isSpecialized else { return title }
-        return title + " · " + L10n.t("transform.model_recommended_translate", locale: locale)
     }
 
     private var fallbackExplanation: String? {

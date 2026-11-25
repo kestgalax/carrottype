@@ -7548,23 +7548,6 @@
           }
         }
       }
-    },
-    "transform.model_recommended_translate": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recommended for translation"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Рекомендуется для перевода"
-          }
-        }
-      }
     }
   },
   "version": "1.0"

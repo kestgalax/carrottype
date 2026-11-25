@@ -48,9 +48,6 @@ struct ModelsSettingsPane: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Label(L10n.t("transform.model_recommended_translate", locale: locale), systemImage: "star")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             if status.isReady {
                 HStack {
                     DeleteModelPackageButton(appState: appState, packageID: package.id, locale: locale)
