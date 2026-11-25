@@ -47,7 +47,11 @@ transliteration, diacritic stripping, alphabet-confusable mapping or е/ё equiv
 Unicode Zs (including NBSP) are interchangeable inside a trigger; line breaks are not separators.
 Punctuation is literal. Adjacent boundaries follow the existing exact-word boundary class (letters,
 marks, numbers, underscore, U+0027/U+2019 and U+002D/U+2010/U+2011), while em dashes and outer
-quotes are boundaries. Code/URL/email/technical ranges keep the existing `mapProse` protection.
+quotes are boundaries. Code and recognized URL/email ranges keep the existing `mapProse` protection.
+A technical identifier span may match only when it is exactly the explicit trigger or is contained
+inside a longer explicit trigger; a longer technical identifier still blocks a shorter trigger
+(`fox` must not alter `foo.fox`). A trigger containing a recognized URL, email or backtick is
+rejected in validation with a clear UI error instead of being saved as a silent no-op.
 Selection is deterministic: earliest start, longest range at that start, used ranges skipped,
 duplicates resolved by the first valid pair, and restored values are never rescanned.
 

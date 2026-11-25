@@ -11,6 +11,9 @@ struct FormattingRulesSection: View {
     @State private var replacementTrigger = ""
     @State private var replacementValue = ""
     @State private var replacementIssue: DictationReplacementIssue?
+    @FocusState private var draftFocus: DraftField?
+
+    private enum DraftField: Hashable { case trigger, result }
     private var usesModel: Bool { appState.modelManager.cleanupMode.usesMLXHelper }
     private var isEditingReplacement: Bool { isAddingReplacement || replacementDraftID != nil }
     private func t(_ key: String) -> String { L10n.t(key, locale: locale) }
@@ -158,10 +161,12 @@ struct FormattingRulesSection: View {
             }
             HStack(spacing: 8) {
                 TextField(t("rules.replacements_trigger"), text: $replacementTrigger)
+                    .focused($draftFocus, equals: .trigger)
                     .accessibilityLabel(t("rules.replacements_trigger"))
                     .onSubmit { saveReplacement() }
                     .onChange(of: replacementTrigger) { _, _ in replacementIssue = nil }
                 TextField(t("rules.replacements_result"), text: $replacementValue)
+                    .focused($draftFocus, equals: .result)
                     .accessibilityLabel(t("rules.replacements_result"))
                     .onSubmit { saveReplacement() }
                     .onChange(of: replacementValue) { _, _ in replacementIssue = nil }
@@ -173,10 +178,13 @@ struct FormattingRulesSection: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button(t("rules.replacements_save")) { saveReplacement() }
+                    .keyboardShortcut(.defaultAction)
                 Button(t("rules.replacements_cancel")) { cancelReplacementEdit() }
                     .keyboardShortcut(.cancelAction)
             }
         }
+        .id(replacementDraftID ?? "new-replacement")
+        .onAppear { draftFocus = .trigger }
         .onExitCommand { cancelReplacementEdit() }
     }
 
@@ -190,6 +198,7 @@ struct FormattingRulesSection: View {
         replacementTrigger = ""
         replacementValue = ""
         replacementIssue = nil
+        draftFocus = .trigger
     }
 
     private func beginEditing(_ pair: DictationReplacement) {
@@ -198,6 +207,7 @@ struct FormattingRulesSection: View {
         replacementTrigger = pair.trigger
         replacementValue = pair.replacement
         replacementIssue = nil
+        draftFocus = .trigger
     }
 
     private func cancelReplacementEdit() {
@@ -206,9 +216,11 @@ struct FormattingRulesSection: View {
         replacementTrigger = ""
         replacementValue = ""
         replacementIssue = nil
+        draftFocus = nil
     }
 
     private func saveReplacement() {
+        guard isEditingReplacement else { return }
         let trigger = DictationReplacementRules.trimmingHorizontalEdges(replacementTrigger)
         let replacement = DictationReplacementRules.trimmingHorizontalEdges(replacementValue)
         if let issue = DictationReplacementRules.validate(
@@ -247,6 +259,7 @@ struct FormattingRulesSection: View {
         case .replacementTooLong:
             return String(format: t("rules.replacements_err_result_long"), DictationReplacementRules.maxReplacementGraphemes)
         case .triggerEdge: return t("rules.replacements_err_edge")
+        case .protectedOnly: return t("rules.replacements_err_protected")
         case .identical: return t("rules.replacements_err_identical")
         case .duplicate: return t("rules.replacements_err_duplicate")
         case .limit:

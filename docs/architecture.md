@@ -154,9 +154,13 @@ list and says so.
 Matching is grapheme-based over NFC + fixed-locale Unicode case folding. Runs of Tab/Unicode Zs are
 interchangeable inside a trigger; punctuation is literal; the trigger must start and end with a
 letter or digit. Boundaries reject adjacent letters, marks, numbers, underscore, the two apostrophes
-and the three hyphen variants; em dashes and quotes are boundaries. Code, URL, email and technical
-tokens keep the existing protected-prose treatment. Earliest start, then longest range, non-overlap
-and first-valid-duplicate selection are deterministic; restored values are never rescanned.
+and the three hyphen variants; em dashes and quotes are boundaries. Code and recognized URL/email
+spans stay protected. An explicitly entered technical identifier is matchable when it equals the
+whole protected technical span or is contained in a longer explicit trigger; a longer identifier
+still blocks a shorter trigger (`fox` does not change `foo.fox`). Triggers containing a recognized
+URL, email or backtick are rejected in validation with a visible boundary explanation rather than
+saved as a silent no-op. Earliest start, then longest range, non-overlap and first-valid-duplicate
+selection are deterministic; restored values are never rescanned.
 
 Explicit word removal runs first, then triggers are located and replaced by session-only technical
 tokens before Light/model formatting. Exact case/final-period controls run on that tokenized text,

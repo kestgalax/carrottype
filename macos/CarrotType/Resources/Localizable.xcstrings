@@ -5596,6 +5596,23 @@
         }
       }
     },
+    "rules.replacements_err_protected": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Такая фраза совпадает со ссылкой, адресом почты или кодом и всегда защищена. Выберите другую фразу."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phrase matches a link, email address or code span and is always protected. Choose another phrase."
+          }
+        }
+      }
+    },
     "rules.replacements_err_identical": {
       "extractionState": "manual",
       "localizations": {

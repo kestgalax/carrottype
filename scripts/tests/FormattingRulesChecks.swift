@@ -239,6 +239,7 @@ actor TypedFailureEngine: CleanupEngine {
             ("кафe\u{0301} и café", "Café и café"),
             ("`blue fox` и blue fox", "`blue fox` и BlueFox"),
             ("Я буквально сказал «каррот тайп».", "Я буквально сказал «CarrotType»."),
+            ("😀blue fox😀", "😀BlueFox😀"),
         ]
         for mode in [CleanupMode.off, .gemma] {
             for (input, expected) in acceptance {
@@ -279,6 +280,70 @@ actor TypedFailureEngine: CleanupEngine {
                 precondition(result.text == expected, "\(mode) protected \(input) → \(result.text)")
             }
         }
+        var dotted = DictationRules()
+        dotted.replacements = [
+            DictationReplacement(id: "dot", trigger: "foo.bar", replacement: "Baz"),
+            DictationReplacement(id: "underscore", trigger: "foo_bar", replacement: "Underscore"),
+            DictationReplacement(id: "slash", trigger: "foo/bar", replacement: "Slash"),
+            DictationReplacement(id: "type", trigger: "Carrot.Type", replacement: "CT"),
+            DictationReplacement(id: "cyr-dot", trigger: "эй.пи", replacement: "API"),
+            DictationReplacement(id: "phrase", trigger: "foo.bar baz", replacement: "Phrase"),
+        ]
+        let dottedCases: [(String, String)] = [
+            ("see foo.bar here", "see Baz here"),
+            ("foo.bar.", "Baz."),
+            ("foo.bar—foo.bar", "Baz—Baz"),
+            ("see foo_bar here", "see Underscore here"),
+            ("see foo/bar here", "see Slash here"),
+            ("see Carrot.Type here", "see CT here"),
+            ("see эй.пи here", "see API here"),
+            ("see foo.bar baz here", "see Phrase here"),
+            ("see foo.bar. next", "see Baz. next"),
+            ("view https://example.com/foo.bar now", "view https://example.com/foo.bar now"),
+            ("mail user@foo.bar now", "mail user@foo.bar now"),
+            ("`foo.bar`", "`foo.bar`"),
+            ("```\nfoo.bar\n```", "```\nfoo.bar\n```"),
+            ("xfoo.bar", "xfoo.bar"),
+            ("foo.bar.baz", "foo.bar.baz"),
+            ("foo.bar2", "foo.bar2"),
+        ]
+        for (input, expected) in dottedCases {
+            for mode in [CleanupMode.off, .gemma] {
+                let result = try await DictationFormatting.perform(text: input, mode: mode,
+                    directory: mode.usesMLXHelper ? URL(fileURLWithPath: "/fixture") : nil,
+                    engine: RuleEngine(), lightEngine: LightCleanupEngine(), rules: dotted)
+                precondition(result.text == expected, "\(mode) dotted \(input) → \(result.text), expected \(expected)")
+                precondition(!result.text.contains("CtExactRepl"))
+            }
+        }
+        precondition(DictationReplacementRules.validate(trigger: "foo.bar", replacement: "Baz",
+            existing: [], editingID: nil) == nil)
+        precondition(DictationReplacementRules.validate(trigger: "https://example.com/foo.bar", replacement: "X",
+            existing: [], editingID: nil) == .protectedOnly)
+        precondition(DictationReplacementRules.validate(trigger: "write user@example.com now", replacement: "X",
+            existing: [], editingID: nil) == .protectedOnly)
+        precondition(DictationReplacementRules.validate(trigger: "see `code` here", replacement: "X",
+            existing: [], editingID: nil) == .protectedOnly)
+        print("PASS replacement technical forms: standalone/longer-trigger identifiers match by exact or contained technical span; URL/email/code/longer identifiers stay protected; unsupported URL/email/code triggers fail validation visibly")
+
+        var scriptPairs = DictationRules()
+        scriptPairs.replacements = [
+            DictationReplacement(id: "yo", trigger: "ёлка", replacement: "Yolka"),
+            DictationReplacement(id: "sok", trigger: "сок", replacement: "Juice"),
+            DictationReplacement(id: "latin", trigger: "cok", replacement: "Cok"),
+        ]
+        for (input, expected) in [
+            ("ёлка и сок", "Yolka и Juice"),
+            ("елка и сок", "елка и Juice"),
+            ("ёлка и cок", "Yolka и cок"),
+            ("cok и сок", "Cok и Juice"),
+        ] {
+            let result = try await DictationFormatting.perform(text: input, mode: .off, directory: nil,
+                engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: scriptPairs)
+            precondition(result.text == expected, "script \(input) → \(result.text), expected \(expected)")
+        }
+        print("PASS replacement case folding: е≠ё and Cyrillic/Latin confusables stay distinct")
+
         var literalValue = DictationRules()
         literalValue.replacements = [DictationReplacement(id: "dollar", trigger: "dollar", replacement: "$1.Path\\x")]
         let literal = try await DictationFormatting.perform(text: "dollar.", mode: .off, directory: nil,
@@ -365,7 +430,27 @@ actor TypedFailureEngine: CleanupEngine {
             directory: URL(fileURLWithPath: "/fixture"), engine: RuleEngine("`CtExactRepl0.Q`"),
             lightEngine: LightCleanupEngine(), rules: styleRules)
         precondition(movedIntoCode.text == "BlueFox" && movedIntoCode.formatting.fallbackReason == .rejected)
-        print("PASS replacement model rejection: dropped/reordered/code-moved markers discard the model result to visible Light without marker or pair leakage")
+        let recasedToken = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: RuleEngine("ctexactrepl0.q"),
+            lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(recasedToken.text == "BlueFox" && recasedToken.formatting.fallbackReason == .rejected)
+        let gluedToken = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: RuleEngine("CtExactRepl0.Q.foo"),
+            lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(gluedToken.text == "BlueFox" && gluedToken.formatting.fallbackReason == .rejected)
+        let timedOutWithMarker = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: TypedFailureEngine(.timedOut),
+            lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(timedOutWithMarker.text == "BlueFox")
+        precondition(timedOutWithMarker.formatting.fallbackReason == .timedOut)
+        precondition(timedOutWithMarker.formatting.actualMode == .light)
+        precondition(!timedOutWithMarker.text.contains("CtExactRepl"))
+        let emptyWithMarker = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: RuleEngine(""),
+            lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(emptyWithMarker.text == "BlueFox" && emptyWithMarker.formatting.fallbackReason == .rejected)
+        precondition(emptyWithMarker.formatting.actualMode == .light && !emptyWithMarker.text.contains("CtExactRepl"))
+        print("PASS replacement model rejection: dropped/reordered/recased/glued/code-moved markers, timeout and empty output discard the model result to visible Light without marker or pair leakage")
 
         precondition(FormattingBudget.outputLimit(sourceTokens: 800, promptTokens: 1400, contextLimit: 8192) == 1728)
         precondition(FormattingBudget.outputLimit(sourceTokens: 5000, promptTokens: 5600, contextLimit: 8192) == nil)

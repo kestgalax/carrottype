@@ -24,7 +24,7 @@ struct DictationReplacement: Codable, Equatable, Sendable, Identifiable {
 
 enum DictationReplacementIssue: Equatable {
     case emptyTrigger, emptyReplacement, controlCharacters
-    case triggerTooLong, replacementTooLong, triggerEdge, identical, duplicate, limit
+    case triggerTooLong, replacementTooLong, triggerEdge, protectedOnly, identical, duplicate, limit
 }
 
 /// Bounded v1 rules for literal personal replacements. Shared by persistence, UI and matching.
@@ -87,6 +87,7 @@ enum DictationReplacementRules {
         guard replacement.count <= maxReplacementGraphemes else { return .replacementTooLong }
         guard let first = trigger.first, let last = trigger.last,
               isLetterOrDigit(first), isLetterOrDigit(last) else { return .triggerEdge }
+        guard !containsProtectedForm(trigger) else { return .protectedOnly }
         guard trigger != replacement else { return .identical }
         let key = canonicalKey(trigger)
         if existing.contains(where: { $0.id != editingID && canonicalKey($0.trigger) == key }) {
@@ -116,6 +117,16 @@ enum DictationReplacementRules {
             if result.count == maxPairs { break }
         }
         return result
+    }
+
+    /// Backticks, recognized URLs and email addresses are always protected ranges. A trigger that
+    /// contains one can never match reliably, so reject it visibly instead of saving a silent no-op.
+    /// A plain technical identifier such as `foo.bar` remains supported by exact-range matching.
+    private static func containsProtectedForm(_ trigger: String) -> Bool {
+        if trigger.contains("`") { return true }
+        if trigger.range(of: #"(?i)https?://[^\s<>«»"]+"#, options: .regularExpression) != nil { return true }
+        if trigger.range(of: #"(?i)[\w.+-]+@[\w.-]+\.[a-z]{2,}"#, options: .regularExpression) != nil { return true }
+        return false
     }
 
     private static func containsControl(_ value: String, allowsTab: Bool) -> Bool {
@@ -250,10 +261,50 @@ enum ExactDictationRules {
             || !words(rules).isEmpty || !rules.replacements.isEmpty
     }
 
-    static func protectedRanges(in text: String) -> [Range<String.Index>] {
+    private enum ProtectedKind {
+        case code, url, email, technical
+    }
+
+    private struct ProtectedSpan {
+        let range: Range<String.Index>
+        let kind: ProtectedKind
+    }
+
+    /// Classifies the existing protected-prose matches without changing their boundaries.
+    private static func protectedSpans(in text: String) -> [ProtectedSpan] {
         let regex = try! NSRegularExpression(pattern: protectedPattern)
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
-            .compactMap { Range($0.range, in: text) }
+            .compactMap { match -> ProtectedSpan? in
+                guard let range = Range(match.range, in: text) else { return nil }
+                let value = String(text[range])
+                let kind: ProtectedKind
+                if value.hasPrefix("`") {
+                    kind = .code
+                } else if value.lowercased().hasPrefix("http://") || value.lowercased().hasPrefix("https://") {
+                    kind = .url
+                } else if value.range(of: #"(?i)^[\w.+-]+@[\w.-]+\.[a-z]{2,}$"#, options: .regularExpression) != nil {
+                    kind = .email
+                } else {
+                    kind = .technical
+                }
+                return ProtectedSpan(range: range, kind: kind)
+            }
+    }
+
+    static func protectedRanges(in text: String) -> [Range<String.Index>] {
+        protectedSpans(in: text).map(\.range)
+    }
+
+    /// A technical identifier may itself be an explicitly entered trigger, or be part of a larger
+    /// literal trigger. URL/email/code spans stay protected, and a longer identifier still blocks a
+    /// shorter trigger (`fox` must not alter `foo.fox`).
+    private static func allowsCandidate(_ range: Range<String.Index>, spans: [ProtectedSpan]) -> Bool {
+        for span in spans where span.range.overlaps(range) {
+            guard span.kind == .technical,
+                  range.lowerBound <= span.range.lowerBound,
+                  span.range.upperBound <= range.upperBound else { return false }
+        }
+        return true
     }
 
     private static func mapProse(_ text: String, _ transform: (String) -> String) -> String {
@@ -289,7 +340,7 @@ enum ExactDictationRules {
         let pairs = rules.normalized.replacements
         guard !pairs.isEmpty else { return [] }
         let folded = FoldedText(text)
-        let protected = protectedRanges(in: text)
+        let protected = protectedSpans(in: text)
         struct Candidate {
             let range: Range<String.Index>
             let replacement: String
@@ -300,7 +351,7 @@ enum ExactDictationRules {
             guard let regex = try? NSRegularExpression(pattern: replacementPattern(for: pair.trigger)) else { continue }
             for match in regex.matches(in: folded.text, range: NSRange(location: 0, length: folded.text.utf16.count)) {
                 guard let range = folded.originalRange(for: match.range), !range.isEmpty else { continue }
-                guard !protected.contains(where: { $0.overlaps(range) }) else { continue }
+                guard allowsCandidate(range, spans: protected) else { continue }
                 guard hasTextBoundaries(range, in: text) else { continue }
                 candidates.append(Candidate(range: range, replacement: pair.replacement, rule: rule))
             }

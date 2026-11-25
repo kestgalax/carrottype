@@ -42,6 +42,14 @@ table, protected ranges, overlaps/chains, exact Off/Light/model RHS, token corru
 session-lifecycle regressions, native whole-Settings layout checks, and an arm64 Debug build.
 Independent test/review, real owner pairs and any release decision remain separate.
 
+Review fix (2026-11-25): an explicitly entered technical identifier such as `foo.bar`, `foo_bar` or
+`foo/bar` now matches when the whole protected technical span equals the trigger or is contained in
+a longer explicit trigger; URL/email/inline/fenced code and longer identifiers still block. Triggers
+containing a recognized URL, email or backtick are rejected in validation/UI instead of silently
+never matching. Add/Edit focuses the trigger field, Save has the default Return action and Cancel
+keeps Escape. Regressions also cover е≠ё, Cyrillic/Latin confusables, emoji adjacency, and model
+timeout/empty/recased/glued markers falling back to visible Light without marker leakage.
+
 ## Historical status — 0.11.1 closeout (retained)
 
 Milestone 0–2 vertical slice shipped; **release 0.11.1 (36)** is published stable/latest as a metadata-only bugfix for update-note language alignment, the explained download-toggle dependency and quit draining for install-on-quit; accepted application behavior stays frozen at `f0cff02`. **Release 0.11.0 (35)** with the Settings organization (General / Dictation / Text actions) remains the prior release. **GitHub Release `v0.9.0`**: Dynamic Island Full/default, Minimal and Menu-bar-only modes. **v0.8.2**: cumulative release notes across skipped versions. **v0.8.1**: opt-in launch at macOS sign-in. **v0.8.0**: exact dictation rules including first-sentence lowercase, text trial, two offered cleanup models and System/Light/Dark. **v0.7.0**: native settings, accessibility/confirmation polish and selected carrot-microphone A brand. **v0.6.2**: coordinated dictation lifecycle, awaited teardown and generation-safe live draft; production regressions. **v0.6.1**: offline What’s New, structured localized signed update notes and persistent version access. **v0.6.0**: guided setup/local trial, compact bindings and formatting feedback. **v0.5.0**: signed in-app GitHub updates (ADR-017). **v0.4.0**: Ultra-only dictation, explicit migration and optional legacy-model cleanup (ADR-016). **v0.3.10**: dictation recovery, clipboard safety, visible errors and helper IPC reliability. **v0.3.9**: parallel Wave Link unmute + live-draft auto language / silence hygiene. **v0.3.8**: Storage UX — installed packages + catalog-scoped HF download cache clear. **v0.3.7**: Secure Coding hardening (ADR-015). **v0.3.6**: recorder-first live draft. **v0.3.5**: Escape cancel Copy capsule. **v0.3.4** live draft (ADR-014). **v0.3.3** Parakeet Ultra. **v0.3.2** Statistics characters + WPM. **v0.3.1** hid DMG folders. **v0.3.0** usage stats (ADR-013). **v0.2.2** Walkie-talkie. **v0.2.1** custom DMG window. **v0.2.0** Selection Transform (ADR-012).
