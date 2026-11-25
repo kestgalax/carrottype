@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory(prefix='carrottype-hy-mt3-app-') as directory:
     developer = Path(os.environ.get('DEVELOPER_DIR', '/Applications/Xcode.app/Contents/Developer'))
     subprocess.run([
         str(developer / 'Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc'),
-        '-parse-as-library', '-module-name', 'HyMT3AppChecks',
+        '-parse-as-library', '-module-name', 'HyMT3AppChecks', '-DDEBUG',
         str(root / 'scripts/tests/HyTranslationChecks.swift'), *flags,
         str(app / 'Contents/MacOS/CarrotType.debug.dylib'),
         '-Xlinker', '-rpath', '-Xlinker', str(app / 'Contents/MacOS'),

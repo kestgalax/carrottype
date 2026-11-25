@@ -11,6 +11,8 @@ final class ModelManager: ObservableObject {
     private let fileManager: FileManager
     private let modelsRoot: URL
     private var snapshotTasks: [String: Task<Void, Never>] = [:]
+    /// Per-package download generation: a superseded/cancelled task cannot publish or clear state.
+    private var downloadGenerations: [String: UUID] = [:]
     @Published private(set) var legacySTTPackages: [LegacySTTPackage] = []
 
     init(
@@ -222,8 +224,12 @@ final class ModelManager: ObservableObject {
     }
 
     func cancelDownload(packageID: String) {
+        // Cancel only an operation that is actually running. Once the host committed Ready (or the
+        // package was already installed) there is nothing to cancel and markers must stay untouched.
+        guard snapshotTasks[packageID] != nil || statuses[packageID]?.isDownloading == true else { return }
         snapshotTasks[packageID]?.cancel()
         snapshotTasks[packageID] = nil
+        downloadGenerations[packageID] = nil
         setStatus(packageID, .notDownloaded)
     }
 
@@ -449,10 +455,14 @@ final class ModelManager: ObservableObject {
         // Mirror Parakeet: report progress via Task { @MainActor … }.
         // Hub's Progress.fractionCompleted often stays 0 for large LFS snapshots, so we also
         // pump an on-disk estimate (Application Support + HF hub cache) the same way.
+        // A generation token keeps a superseded task from publishing or clearing a newer operation.
+        let generation = UUID()
+        downloadGenerations[packageID] = generation
         snapshotTasks[packageID] = Task { [weak self] in
             let report: @Sendable (Double) -> Void = { fraction in
                 Task { @MainActor in
-                    self?.applyDownloadProgress(packageID: packageID, fraction: fraction)
+                    self?.applyDownloadProgress(
+                        packageID: packageID, fraction: fraction, generation: generation)
                 }
             }
 
@@ -492,20 +502,38 @@ final class ModelManager: ObservableObject {
                     installValidation: validation
                 )
                 await MainActor.run {
-                    guard let self, !Task.isCancelled else { return }
-                    self.snapshotTasks[packageID] = nil
-                    self.setStatus(packageID, .ready)
+                    guard let self, !Task.isCancelled,
+                          self.downloadGenerations[packageID] == generation else { return }
+                    // One atomic commit, serialized with `cancelDownload` on the main actor:
+                    // either Cancel lands first (no markers) or this commit lands first (Ready).
+                    do {
+                        try QwenCleanupPackage.publishReady(at: destination, revision: pinnedRevision)
+                        self.downloadGenerations[packageID] = nil
+                        self.snapshotTasks[packageID] = nil
+                        self.setStatus(packageID, .ready)
+                    } catch {
+                        QwenCleanupPackage.removeReadinessMarkers(at: destination)
+                        self.downloadGenerations[packageID] = nil
+                        self.snapshotTasks[packageID] = nil
+                        self.setStatus(packageID, .failed(message: error.localizedDescription))
+                        self.lastError = error.localizedDescription
+                    }
                 }
             } catch is CancellationError {
                 await MainActor.run {
-                    self?.snapshotTasks[packageID] = nil
-                    self?.setStatus(packageID, .notDownloaded)
+                    guard let self, self.downloadGenerations[packageID] == generation else { return }
+                    QwenCleanupPackage.removeReadinessMarkers(at: destination)
+                    self.downloadGenerations[packageID] = nil
+                    self.snapshotTasks[packageID] = nil
+                    self.setStatus(packageID, .notDownloaded)
                 }
             } catch {
                 await MainActor.run {
-                    self?.snapshotTasks[packageID] = nil
-                    self?.setStatus(packageID, .failed(message: error.localizedDescription))
-                    self?.lastError = error.localizedDescription
+                    guard let self, self.downloadGenerations[packageID] == generation else { return }
+                    self.downloadGenerations[packageID] = nil
+                    self.snapshotTasks[packageID] = nil
+                    self.setStatus(packageID, .failed(message: error.localizedDescription))
+                    self.lastError = error.localizedDescription
                 }
             }
         }
@@ -553,7 +581,9 @@ final class ModelManager: ObservableObject {
     }
 
     /// Publish download progress on the main actor; skip near-duplicate fractions to limit churn.
-    private func applyDownloadProgress(packageID: String, fraction: Double) {
+    private func applyDownloadProgress(packageID: String, fraction: Double, generation: UUID? = nil) {
+        // A cancelled/superseded operation must not resurrect a “downloading” status after Cancel.
+        if let generation, downloadGenerations[packageID] != generation { return }
         let clamped = Self.clampedFraction(fraction)
         if case .downloading(let current) = statuses[packageID], abs(current - clamped) < 0.005 {
             return

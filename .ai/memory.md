@@ -34,6 +34,20 @@ Fix commit `80722f2`; signed Debug in a new directory `dist/.builds.noindex/Hy-M
 (host SHA-256 `84191556…55bd`); the first Debug stays untouched for parallel testing.
 Full evidence: `dist/.builds.noindex/Hy-MT3-Debug-R2/REPORT.md`. No publication/push.
 
+## Hy-MT3 review R3 — 2026-11-25
+
+R2 re-check approved the Debug and left one Low race: Cancel during the post-download SHA could
+publish `.ready`/`.hub-revision` while the UI showed not-downloaded. R3 removes marker writes from
+the background downloader and publishes readiness in one main-actor commit (`.ready` + pinned
+`.hub-revision`) serialized with `cancelDownload`, bound to a per-package generation; SHA/validation
+check cancellation per chunk; Cancel only acts on an active download and is a no-op after commit;
+both markers are required for Ready; partial weights remain for explicit Retry. The download e2e now
+sets a DEBUG-only validation delay and cancels exactly during validation, asserting no markers,
+successful Retry, no-op cancel after commit and clean Delete. Restored the lost newline in
+`CleanupHelperRequest`. Separate signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R3/CarrotType.app`;
+R1/R2 artifacts untouched. Full evidence: `dist/.builds.noindex/Hy-MT3-Debug-R3/REPORT.md`.
+No publication/push.
+
 ## Motion OS consumer removed — 2026-11-17
 
 Maintainer asked to drop Motion OS from the CarrotType repo after 0.12.0 shipped without a demo

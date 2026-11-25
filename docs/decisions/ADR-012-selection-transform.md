@@ -77,3 +77,12 @@ Independent review of the first Debug requested changes. The narrow rules above 
 - The pinned package requires `LICENSE.txt` and `NOTICE` at install and relaunch, asserts `quantization.mode == "affine"` in addition to 4-bit/group 64, and rejects required/shard files that are symlinks or resolve outside the package directory (file-level confinement on top of the directory jail).
 - Download cancellation is forwarded to the Hub task and normalized to cancellation, so Cancel reports “not downloaded” without publishing readiness; a partial snapshot remains resumable by explicit Retry, and Delete removes only that package directory.
 - The “Рекомендуется для перевода” wording is retained because the maintainer explicitly requested it; it is a role hint, not a measured superiority claim over Gemma. Quality defects remain documented.
+
+### 2026-11-25 R3 — single Ready commit (cancel/SHA race)
+
+The R2 re-check approved the Debug but recorded a narrow Low race: a Cancel that arrives after the transfer while the ~1 GB SHA-256 is running could still write `.ready`/`.hub-revision` even though the UI reported “not downloaded”. R3 makes readiness publication a single host commit:
+
+- The background downloader no longer writes markers. `ModelManager` writes `.ready` + pinned `.hub-revision` in one synchronous commit on the main actor, serialized with `cancelDownload`, and only for the current per-package download generation.
+- SHA-256 and validation check cancellation cooperatively per chunk; a canceled or superseded task cannot publish readiness or clear a newer operation. Cancel acts only on an active download; canceling an already committed/installed package is a no-op and never removes markers or files.
+- A partial package remains on disk for explicit Retry (Hub resume); weights are never deleted by Cancel.
+- `.ready` + `.hub-revision` are both required for a Ready Translate-only package, so either marker alone is not treated as installed.

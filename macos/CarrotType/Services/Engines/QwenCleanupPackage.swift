@@ -4,10 +4,18 @@ import HuggingFace
 
 /// Host-side Hub download + readiness for MLX cleanup packages (Qwen / Gemma; no inference).
 enum QwenCleanupPackage {
+    #if DEBUG
+    /// Test-only seam: delays install validation so a cancellation can be injected exactly at the
+    /// validation/Ready boundary. Never set outside checks; production paths leave it at zero.
+    nonisolated(unsafe) static var testValidationDelay: TimeInterval = 0
+    #endif
+
     /// Download an MLX Hub snapshot into `directory`.
+    /// Readiness markers are **not** written here: the host publishes them in one commit on the main
+    /// actor after this call returns, so a cancel that lands after the transfer (for example during
+    /// the ~1 GB SHA-256) can never leave `.ready`/`.hub-revision` behind (review R1).
     /// - Parameter revision: Hugging Face git revision (branch, tag, or commit). Prefer catalog `hubRevision`.
-    /// - Parameter installValidation: optional integrity check that must pass **before** readiness markers
-    ///   are written. Used by the optional Translate-only package so a partial snapshot never becomes Ready.
+    /// - Parameter installValidation: optional integrity check that must pass before the host publishes readiness.
     /// - Parameter onProgress: fraction in `[0, 1]` — same signature / hop style as Parakeet STT.
     static func downloadPackage(
         repoID: String,
@@ -58,13 +66,25 @@ enum QwenCleanupPackage {
 
         onProgress?(1)
         try installValidation?(directory)
-        let marker = ModelPackageLayout.readyMarker(in: directory)
-        try Data().write(to: marker, options: .atomic)
-        let revisionMarker = ModelPackageLayout.hubRevisionMarker(in: directory)
-        try Data(pinnedRevision.utf8).write(to: revisionMarker, options: .atomic)
+        // The commit itself happens in ModelManager on the main actor, serialized with Cancel.
         #else
         throw CleanupEngineError.notAppleSilicon
         #endif
+    }
+
+    /// Single readiness commit for an MLX package: writes `.ready`, then `.hub-revision` as the last
+    /// marker. Only call after a successful, non-cancelled download+validation.
+    static func publishReady(at directory: URL, revision: String) throws {
+        let marker = ModelPackageLayout.readyMarker(in: directory)
+        try Data().write(to: marker, options: .atomic)
+        let revisionMarker = ModelPackageLayout.hubRevisionMarker(in: directory)
+        try Data(revision.utf8).write(to: revisionMarker, options: .atomic)
+    }
+
+    /// Remove readiness markers written by this package only (cancel/rollback); weights stay for retry.
+    static func removeReadinessMarkers(at directory: URL) {
+        try? FileManager.default.removeItem(at: ModelPackageLayout.readyMarker(in: directory))
+        try? FileManager.default.removeItem(at: ModelPackageLayout.hubRevisionMarker(in: directory))
     }
 
     /// - Parameter expectedRevision: when set (catalog `hubRevision`), require matching `.hub-revision` marker.
@@ -123,6 +143,11 @@ enum QwenCleanupPackage {
         expectedRevision: String,
         expectedWeightBytes: Int64? = nil
     ) -> Bool {
+        // `.ready` + pinned `.hub-revision` are both required: the host writes them together in one
+        // main-actor commit, so a cancel before the commit can never look installed.
+        guard FileManager.default.fileExists(atPath: ModelPackageLayout.readyMarker(in: directory).path) else {
+            return false
+        }
         guard isPackageReady(at: directory, expectedRevision: expectedRevision) else { return false }
         return (try? validateTranslationStructure(at: directory, expectedWeightBytes: expectedWeightBytes)) != nil
     }
@@ -134,6 +159,10 @@ enum QwenCleanupPackage {
         expectedWeightBytes: Int64?,
         expectedSHA256: String?
     ) throws {
+        #if DEBUG
+        if testValidationDelay > 0 { Thread.sleep(forTimeInterval: testValidationDelay) }
+        #endif
+        try Task.checkCancellation()
         try validateTranslationStructure(at: directory, expectedWeightBytes: expectedWeightBytes)
         if let expectedSHA256, !expectedSHA256.isEmpty {
             let weightURL = directory.appendingPathComponent(HyTranslationModel.weightFileName)
@@ -194,13 +223,16 @@ enum QwenCleanupPackage {
     }
 
     /// Streaming SHA-256 (1 MB chunks) so a 1 GB shard does not become a single allocation.
+    /// Cooperative: a cancel during the hash aborts before readiness can be published.
     static func sha256Hex(ofFileAt url: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hasher = SHA256()
         while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            try Task.checkCancellation()
             hasher.update(data: chunk)
         }
+        try Task.checkCancellation()
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 

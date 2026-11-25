@@ -76,7 +76,8 @@ enum ModelPackageFilePolicy {
     }
 }
 
-struct CleanupHelperRequest: Codable, Sendable {    var v: Int
+struct CleanupHelperRequest: Codable, Sendable {
+    var v: Int
     var text: String
     /// General modes `smart`, `smartPlus`, `gemma`, or the Translate-only package ID.
     var mode: String

@@ -271,6 +271,18 @@ struct HyTranslationChecks {
         expect(manager.selectableCleanupModes.contains(.smart) == manager.isCleanupPackageReady(for: .smart),
                "Hy does not change dictation modes")
 
+        // The `.ready` and pinned `.hub-revision` markers form one commit pair: either alone is not Ready.
+        try FileManager.default.removeItem(at: ModelPackageLayout.readyMarker(in: checked))
+        expect(!QwenCleanupPackage.isTranslationPackageReady(
+            at: checked, expectedRevision: HyTranslationModel.revision,
+            expectedWeightBytes: HyTranslationModel.weightByteCount),
+               "missing .ready is not Ready")
+        try Data().write(to: ModelPackageLayout.readyMarker(in: checked))
+        expect(QwenCleanupPackage.isTranslationPackageReady(
+            at: checked, expectedRevision: HyTranslationModel.revision,
+            expectedWeightBytes: HyTranslationModel.weightByteCount),
+               "both markers make the package Ready")
+
         // A wrong revision is not Ready.
         try Data("deadbeef".utf8).write(to: ModelPackageLayout.hubRevisionMarker(in: checked))
         expect(!QwenCleanupPackage.isTranslationPackageReady(at: checked, expectedRevision: HyTranslationModel.revision,
@@ -423,12 +435,68 @@ struct HyTranslationChecks {
         }
         expect(manager.status(for: packageID) == .ready && ready(), "retry reaches Ready")
 
+        // R1 race: cancel exactly during post-download validation / at the Ready boundary.
+        manager.remove(packageID: packageID)
+        #if DEBUG
+        QwenCleanupPackage.testValidationDelay = 10
+        #endif
+        manager.download(packageID)
+        let weightURL = root.appendingPathComponent(packageID, isDirectory: true)
+            .appendingPathComponent(HyTranslationModel.weightFileName)
+        let weightDeadline = Date().addingTimeInterval(300)
+        while Date() < weightDeadline {
+            let size = (try? weightURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if Int64(size) == HyTranslationModel.weightByteCount || manager.status(for: packageID).isReady { break }
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        expect(manager.status(for: packageID).isDownloading,
+               "weight transfer completed while validation is still pending")
+        manager.cancelDownload(packageID)
+        #if DEBUG
+        QwenCleanupPackage.testValidationDelay = 0
+        #endif
+        // Cancel must become visible; then give the cancelled validation time to unwind and attempt
+        // (and skip) publication before asserting the markers.
+        let settleDeadline = Date().addingTimeInterval(60)
+        while manager.status(for: packageID).isDownloading, Date() < settleDeadline {
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        try await Task.sleep(nanoseconds: 15_000_000_000)
+        let directory = root.appendingPathComponent(packageID, isDirectory: true)
+        let readyMarker = directory.appendingPathComponent(".ready")
+        let revisionMarker = directory.appendingPathComponent(".hub-revision")
+        expect(manager.status(for: packageID) == .notDownloaded,
+               "cancel during validation reports not-downloaded, got \(manager.status(for: packageID))")
+        expect(!FileManager.default.fileExists(atPath: readyMarker.path),
+               "cancel during validation never writes .ready")
+        expect(!FileManager.default.fileExists(atPath: revisionMarker.path),
+               "cancel during validation never writes .hub-revision")
+        expect(!ready(), "cancel during validation never becomes Ready")
+
+        // Retry re-validates and commits exactly once.
+        manager.download(packageID)
+        let retryDeadline = Date().addingTimeInterval(600)
+        while manager.status(for: packageID) != .ready, Date() < retryDeadline {
+            if case .failed(let message) = manager.status(for: packageID) {
+                expect(false, "validation-race retry failed: \(message)")
+            }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        expect(manager.status(for: packageID) == .ready && ready(), "validation-race retry reaches Ready")
+
+        // Cancelling an already committed package is a no-op: it must not delete markers or status.
+        manager.cancelDownload(packageID)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        expect(manager.status(for: packageID) == .ready, "cancel after commit keeps Ready")
+        expect(FileManager.default.fileExists(atPath: readyMarker.path)
+               && FileManager.default.fileExists(atPath: revisionMarker.path),
+               "cancel after commit leaves a completed package untouched")
+
         // Delete semantics used by Models → Delete / delete-unused.
         manager.remove(packageID: packageID)
-        let directory = root.appendingPathComponent(packageID, isDirectory: true)
         expect(!FileManager.default.fileExists(atPath: directory.path) && !ready(),
                "delete removes the installed translator")
-        print("DOWNLOAD_E2E retry=ok delete=ok")
+        print("DOWNLOAD_E2E retry=ok validation-race=ok ready-cancel=ok delete=ok")
     }
 
     static func directorySize(_ url: URL) -> Int64 {

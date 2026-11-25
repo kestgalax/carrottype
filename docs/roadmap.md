@@ -22,6 +22,10 @@ Open: macOS 14 arm64 run, interactive UI/TCC/hotkey/capsule, real download/cance
 
 Independent review returned Request Changes. A separate fix commit keeps the explicit Hy choice's saved companion (Gemma-first fallback), never rewrites `cleanupMode`/override on a temporary fallback, requires `LICENSE.txt`/`NOTICE`, asserts affine quantization, rejects escaping file symlinks, pins BOS/EOS/pad IDs and template markers, and makes Cancel a real forwarded cancellation with resumable Retry and package-only Delete. Real Hub cancel → not-downloaded (no Ready) → retry Ready → delete passed against a fresh cache. The “Рекомендуется для перевода” wording stays per the maintainer's explicit request. Fix commit `80722f2`; new signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R2/CarrotType.app` (host SHA-256 `84191556…55bd`); the first `Hy-MT3-Debug` artifact is left untouched for the parallel test.
 
+### R3 ready-commit race fix (2026-11-25)
+
+The R2 re-check approved the Debug and left one Low race: Cancel during the post-download SHA could still publish `.ready`/`.hub-revision`. R3 moves readiness to a single main-actor commit serialized with Cancel, makes validation/hashing cancellation-cooperative, binds publication to a per-package generation, treats Cancel as active-download-only and requires both markers for Ready. The download e2e now cancels exactly during validation and verifies no markers, successful Retry, no-op cancel after commit and Delete. Separate signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R3/CarrotType.app`; R1/R2 artifacts stay untouched. No publication/push.
+
 ## Motion OS removed (2026-11-17)
 
 Motion OS dogfood (`motion/`, `motion.config.json`, `scripts/run-motion.mjs`, `ops/release-motion.md`, `ops/motion-tooling.md`, `.agents/skills/carrottype-release-motion/`) is removed from this repository. Release assets stay DMG / signed ZIP / `appcast.xml` only. Historical release notes that mention a waived 0.12.0 demo remain factual; do not restore the consumer without a new maintainer decision.
