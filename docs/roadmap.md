@@ -24,7 +24,7 @@ Independent review returned Request Changes. A separate fix commit keeps the exp
 
 ### R3 ready-commit race fix (2026-11-25)
 
-The R2 re-check approved the Debug and left one Low race: Cancel during the post-download SHA could still publish `.ready`/`.hub-revision`. R3 moves readiness to a single main-actor commit serialized with Cancel, makes validation/hashing cancellation-cooperative, binds publication to a per-package generation, treats Cancel as active-download-only and requires both markers for Ready. The download e2e now cancels exactly during validation and verifies no markers, successful Retry, no-op cancel after commit and Delete. Separate signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R3/CarrotType.app`; R1/R2 artifacts stay untouched. No publication/push.
+The R2 re-check approved the Debug and left one Low race: Cancel during the post-download SHA could still publish `.ready`/`.hub-revision`. R3 moves readiness to a single main-actor commit serialized with Cancel, makes validation/hashing cancellation-cooperative, binds publication to a per-package generation, treats Cancel as active-download-only and requires both markers for Ready. The download e2e now cancels exactly during validation and verifies no markers, successful Retry, no-op cancel after commit and Delete. Fix commit `9687e1c`; separate signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R3/CarrotType.app` (host SHA-256 `1c46dbef…2108`); R1/R2 artifacts stay untouched. No publication/push.
 
 ## Motion OS removed (2026-11-17)
 

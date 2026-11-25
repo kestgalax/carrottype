@@ -44,8 +44,9 @@ check cancellation per chunk; Cancel only acts on an active download and is a no
 both markers are required for Ready; partial weights remain for explicit Retry. The download e2e now
 sets a DEBUG-only validation delay and cancels exactly during validation, asserting no markers,
 successful Retry, no-op cancel after commit and clean Delete. Restored the lost newline in
-`CleanupHelperRequest`. Separate signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R3/CarrotType.app`;
-R1/R2 artifacts untouched. Full evidence: `dist/.builds.noindex/Hy-MT3-Debug-R3/REPORT.md`.
+`CleanupHelperRequest`. Fix commit `9687e1c`; separate signed Debug:
+`dist/.builds.noindex/Hy-MT3-Debug-R3/CarrotType.app` (host SHA-256 `1c46dbef…2108`); R1/R2
+artifacts untouched. Full evidence: `dist/.builds.noindex/Hy-MT3-Debug-R3/REPORT.md`.
 No publication/push.
 
 ## Motion OS consumer removed — 2026-11-17
