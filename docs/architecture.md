@@ -149,7 +149,11 @@ individually without resetting other saved rules, the first canonical duplicate 
 unique in memory, and loading never rewrites the profile. Settings → Dictation → Exact controls
 shows a collapsed **Personal replacements (N)** row after removed words with literal add/edit/delete
 fields, local draft commit on Return/Save, Escape/Cancel and immediate delete. Reset also clears the
-list and says so.
+list and says so. Every disclosure row in this exact-rules block uses the shared
+`FullRowDisclosureGroupStyle`: the chevron, label/counter and empty trailing header space are one
+standard button with one keyboard/VoiceOver action; the body is a separate sibling, so Add/Delete,
+fields, selection, Return/Escape and other controls stay independent. The same style already owned
+by the R7 Test branch is reused; the Text actions pane is unchanged here.
 
 Matching is grapheme-based over NFC + fixed-locale Unicode case folding. Runs of Tab/Unicode Zs are
 interchangeable inside a trigger; punctuation is literal; the trigger must start and end with a
