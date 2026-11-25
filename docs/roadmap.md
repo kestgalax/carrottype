@@ -2,7 +2,7 @@
 
 ## Current Status
 
-- Status as of: 2026-11-25 (Europe/Moscow).
+- Status as of: 2026-11-26 (Europe/Moscow).
 - Released: **0.12.0 (37)**, tag `v0.12.0` / `023242b`, published stable/latest 2026-11-16T21:06:13Z; previous stable **0.11.1 (36)** / `5bc877b`. Accepted application behavior for 0.11.1 stays frozen at `f0cff02`. PR [#41](https://github.com/kestgalax/carrottype/pull/41) merged as `f70a976`.
 - Active work: **personal exact dictation replacements** on `kestgalax/exact-dictation-replacements`, based on local `main` `5605671c95b881a71a4173573a600b1c59b915cc`. Literal local pairs apply to final dictation in Off/Light/model paths; no version or publication selected.
 - Authorized: none for a new app version. AIDOS stays **private maintainer tooling** — no public cross-promo from CarrotType; schema 2 / `contractVersion: 2` / domain specs remain deferred opt-in.
@@ -55,6 +55,14 @@ as R7 `kestgalax/debug-profile-isolation`. Chevron, title/count and empty header
 the body remains a separate sibling so pair editing, Add/Delete, text selection, Return/Escape and the
 trial editor keep their own actions. A native synthetic-hit-test regression covers chevron, label and
 empty space, repeat close and an independent body button; the Text actions pane was not changed.
+
+UI follow-up (2026-11-26): the duplicate inner **Exact controls** heading and its extra row/divider
+are removed; the one model-independent hint remains a secondary caption at the start of the exact
+rules. **Always remove these words** is now a native one-field + **Add** row with Return/click
+addition, focus retention and compact removable chips. Empty, duplicate, multi-word/symbol, 32-word
+and 500-character inputs are rejected visibly. The persisted comma/newline `removedWords` contract,
+old saved lists and removal logic are unchanged. A real anonymized-profile Settings snapshot is
+under `dist/.builds.noindex/RemovedWords-Native-Review/native/settings-dictation-ru-light-exact.png`.
 
 ## Historical status — 0.11.1 closeout (retained)
 

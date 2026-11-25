@@ -142,6 +142,15 @@ The optional `lowercaseFirstLetter` control is another final exact operation: on
 
 ### Personal exact dictation replacements — pre-release prototype (2026-11-25)
 
+Settings → Dictation → **Formatting rules** keeps the single outer section heading. The former
+inner "Exact controls" heading is removed; its useful model-independent hint appears once as a
+secondary caption at the start of the exact-rules content. Removed words use a native list editor:
+one rounded word field plus a bordered **Add** button in the same row, Return/click adding one whole
+word, clearing the field and keeping focus; added words appear as compact removable chips. Empty,
+duplicate, multi-word/symbol, 32-word and 500-character cases are rejected without polluting the
+list. The persisted comma/newline `removedWords` contract and existing exact-word removal are
+unchanged; old lists still load and display, and other editors are untouched.
+
 `DictationRules` also carries an ordered bounded list of literal `id`/`trigger`/`replacement` pairs
 inside the existing `carrottype.dictationRules.v1` JSON (64 pairs, 128 trigger graphemes, 256
 replacement graphemes). Legacy payloads default the field to empty; malformed rows are dropped

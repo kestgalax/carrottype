@@ -56,6 +56,28 @@ actor TypedFailureEngine: CleanupEngine {
         precondition(received == rules)
         print("PASS rules: defaults/corruption, Unicode limit, persistence, prompt constraints, captured value and actual engine dispatch")
 
+        precondition(ExactDictationRules.normalizedWord(" Ну ") == "ну")
+        precondition(ExactDictationRules.normalizedWord("ну-ка") == "ну-ка")
+        precondition(ExactDictationRules.normalizedWord("o’clock") == "o’clock")
+        precondition(ExactDictationRules.normalizedWord("ну эм") == nil)
+        precondition(ExactDictationRules.normalizedWord("слово!") == nil)
+        var legacyRemovedWords = DictationRules()
+        legacyRemovedWords.removedWords = "Ну, ЭМ\nну  ,  "
+        precondition(ExactDictationRules.words(legacyRemovedWords) == ["ну", "эм"])
+        legacyRemovedWords.save(defaults: defaults)
+        precondition(DictationRules.load(defaults: defaults).removedWords == "Ну, ЭМ\nну  ,  ")
+        switch RemovedWordsEditing.adding(" Ну ", to: "") {
+        case .success(let raw): precondition(raw == "ну")
+        case .failure: preconditionFailure("A single whole word must be addable")
+        }
+        precondition(RemovedWordsEditing.adding("НУ", to: "ну") == .failure(.duplicate))
+        precondition(RemovedWordsEditing.adding("ну эм", to: "") == .failure(.invalid))
+        precondition(RemovedWordsEditing.adding("слово!", to: "") == .failure(.invalid))
+        precondition(RemovedWordsEditing.adding(String(repeating: "а", count: 499), to: "ну") == .failure(.length))
+        precondition(RemovedWordsEditing.removing("ну", from: "Ну, эм, ну") == "эм")
+        precondition(RemovedWordsEditing.removing("нет", from: "Ну, эм") == "ну, эм")
+        let thirtyTwo = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя".map(String.init).prefix(32)
+        precondition(RemovedWordsEditing.adding("яя", to: thirtyTwo.joined(separator: ", ")) == .failure(.limit))
         var exact = DictationRules()
         exact.removedWords = "ну, UM\nну"
         exact.lowercase = true; exact.omitFinalPeriod = true

@@ -6180,13 +6180,166 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exact controls work without a model, including Off. They also apply after a model failure."
+            "value": "Exact rules in this section work without a model, including Off, and survive a model failure."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Точные настройки работают без модели, в том числе при «Выкл.», и сохраняются при её отказе."
+            "value": "Точные правила этого блока работают без модели, в том числе при «Выкл.», и сохраняются при её отказе."
+          }
+        }
+      }
+    },
+    "rules.removed_words_placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слово"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Word"
+          }
+        }
+      }
+    },
+    "rules.removed_words_field": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удаляемое слово"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Word to remove"
+          }
+        }
+      }
+    },
+    "rules.removed_words_add": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        }
+      }
+    },
+    "rules.removed_words_add_accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить удаляемое слово"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a word to remove"
+          }
+        }
+      }
+    },
+    "rules.removed_words_delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить «%@»"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove “%@”"
+          }
+        }
+      }
+    },
+    "rules.removed_words_err_invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Одно слово без пробелов; допускаются дефис и апостроф."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One word without spaces; hyphens and apostrophes are allowed."
+          }
+        }
+      }
+    },
+    "rules.removed_words_err_duplicate": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это слово уже в списке."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This word is already in the list."
+          }
+        }
+      }
+    },
+    "rules.removed_words_err_limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Достигнут предел: %d слова."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit reached: %d words."
+          }
+        }
+      }
+    },
+    "rules.removed_words_err_length": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Список не помещается в предел %d символов."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The list exceeds the %d-character limit."
           }
         }
       }
@@ -6214,13 +6367,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Separate single words with commas or new lines. Up to 32 words / 500 characters; phrases and symbols are ignored. Code, links and technical identifiers are preserved."
+            "value": "One word without spaces; hyphens and apostrophes are allowed. Up to 32 words / 500 characters. Code, links and technical identifiers are preserved."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отдельные слова через запятую или с новой строки. До 32 слов / 500 символов; фразы и символы не учитываются. Код, ссылки и технические идентификаторы сохраняются."
+            "value": "Одно слово без пробелов; дефис и апостроф разрешены. До 32 слов / 500 символов. Код, ссылки и технические идентификаторы сохраняются."
           }
         }
       }

@@ -11,7 +11,10 @@ struct FormattingRulesSection: View {
     @State private var replacementTrigger = ""
     @State private var replacementValue = ""
     @State private var replacementIssue: DictationReplacementIssue?
+    @State private var removedWordInput = ""
+    @State private var removedWordIssue: RemovedWordsIssue?
     @FocusState private var draftFocus: DraftField?
+    @FocusState private var removedWordFocused: Bool
 
     private enum DraftField: Hashable { case trigger, result }
     private var usesModel: Bool { appState.modelManager.cleanupMode.usesMLXHelper }
@@ -20,14 +23,7 @@ struct FormattingRulesSection: View {
 
     var body: some View {
         Section {
-            Text(t("rules.exact_title")).font(.headline)
-            Text(t("rules.exact_hint")).font(.caption).foregroundStyle(.secondary)
-            TextField(t("rules.removed_words"), text: $appState.dictationRules.removedWords)
-            Text(t("rules.words_hint")).font(.caption).foregroundStyle(.secondary)
-            if !appState.dictationRules.removedWords.isEmpty {
-                Text(String(format: t("rules.words_active"), ExactDictationRules.words(appState.dictationRules).joined(separator: ", ")))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            removedWordsEditor
             replacementsSection
             Toggle(t("rules.lowercase"), isOn: $appState.dictationRules.lowercase)
             Toggle(t("rules.first_lowercase"), isOn: $appState.dictationRules.lowercaseFirstLetter)
@@ -105,6 +101,103 @@ struct FormattingRulesSection: View {
         } header: { Text(t("rules.title")) }
         footer: { Text(t("rules.next_session")).font(.caption) }
         .onDisappear { appState.clearFormattingTrial() }
+    }
+
+    // MARK: - Removed words
+
+    private var removedWords: [String] { ExactDictationRules.words(appState.dictationRules) }
+
+    private var removedWordsEditor: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(t("rules.exact_hint")).font(.caption).foregroundStyle(.secondary)
+            Text(t("rules.removed_words"))
+            HStack(spacing: 8) {
+                ZStack(alignment: .leading) {
+                    if removedWordInput.isEmpty {
+                        Text(t("rules.removed_words_placeholder"))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 6)
+                            .allowsHitTesting(false)
+                    }
+                    TextField("", text: $removedWordInput)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .focused($removedWordFocused)
+                        .onSubmit { addRemovedWord() }
+                        .onChange(of: removedWordInput) { _, _ in removedWordIssue = nil }
+                        .accessibilityLabel(t("rules.removed_words_field"))
+                }
+                Button {
+                    addRemovedWord()
+                } label: {
+                    Label(t("rules.removed_words_add"), systemImage: "plus")
+                }
+                .buttonStyle(.bordered)
+                .disabled(removedWordInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                          || removedWords.count >= RemovedWordsEditing.maxWords)
+                .accessibilityLabel(t("rules.removed_words_add_accessibility"))
+            }
+            Text(t("rules.words_hint")).font(.caption).foregroundStyle(.secondary)
+            if let removedWordIssue {
+                Text(removedWordIssueText(removedWordIssue)).font(.caption).foregroundStyle(.red)
+            }
+            if !removedWords.isEmpty {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 96), spacing: 6, alignment: .leading)],
+                    alignment: .leading, spacing: 6
+                ) {
+                    ForEach(removedWords, id: \.self) { word in
+                        HStack(spacing: 4) {
+                            Text(word).lineLimit(1)
+                            Button {
+                                removeRemovedWord(word)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .imageScale(.small)
+                            }
+                            .buttonStyle(.borderless)
+                            .controlSize(.small)
+                            .accessibilityLabel(String(format: t("rules.removed_words_delete"), word))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.quaternary, in: Capsule())
+                    }
+                }
+            }
+        }
+    }
+
+    private func addRemovedWord() {
+        guard !removedWordInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        switch RemovedWordsEditing.adding(removedWordInput, to: appState.dictationRules.removedWords) {
+        case .success(let updated):
+            setRemovedWords(updated)
+            removedWordInput = ""
+            removedWordIssue = nil
+            removedWordFocused = true
+        case .failure(let issue):
+            removedWordIssue = issue
+        }
+    }
+
+    private func removeRemovedWord(_ word: String) {
+        setRemovedWords(RemovedWordsEditing.removing(word, from: appState.dictationRules.removedWords))
+    }
+
+    private func setRemovedWords(_ raw: String) {
+        var rules = appState.dictationRules
+        rules.removedWords = raw
+        appState.dictationRules = rules
+    }
+
+    private func removedWordIssueText(_ issue: RemovedWordsIssue) -> String {
+        switch issue {
+        case .invalid: return t("rules.removed_words_err_invalid")
+        case .duplicate: return t("rules.removed_words_err_duplicate")
+        case .limit: return String(format: t("rules.removed_words_err_limit"), RemovedWordsEditing.maxWords)
+        case .length: return String(format: t("rules.removed_words_err_length"), RemovedWordsEditing.maxCharacters)
+        }
     }
 
     // MARK: - Personal replacements

@@ -249,10 +249,24 @@ enum ExactDictationRules {
         let prefix: String
     }
 
+    /// One whole removable word from the persisted comma/newline list. Phrases, spaces and symbols
+    /// are outside the existing exact-word contract and normalize to nil.
+    static func normalizedWord(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lowered = trimmed.lowercased()
+        guard lowered.range(of: #"^[\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*$"#,
+                            options: .regularExpression) != nil else { return nil }
+        return lowered
+    }
+
     static func words(_ rules: DictationRules) -> [String] {
-        Array(Set(rules.normalized.removedWords.components(separatedBy: CharacterSet(charactersIn: ",\n\r"))
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-            .filter { $0.range(of: #"^[\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*$"#, options: .regularExpression) != nil }))
+        words(in: rules.normalized.removedWords)
+    }
+
+    static func words(in raw: String) -> [String] {
+        Array(Set(raw.components(separatedBy: CharacterSet(charactersIn: ",\n\r"))
+            .compactMap(normalizedWord)))
             .sorted().prefix(32).map { $0 }
     }
 
@@ -582,6 +596,36 @@ enum ExactDictationRules {
         var result = trimmed
         result.remove(at: point)
         return result
+    }
+}
+
+enum RemovedWordsIssue: Error, Equatable {
+    case invalid, duplicate, limit, length
+}
+
+/// UI list editing over the persisted comma/newline word string. The exact-word removal contract is
+/// unchanged: one whole word per entry, lowercased, deduplicated, at most 32 words / 500 characters.
+enum RemovedWordsEditing {
+    static let maxWords = 32
+    static let maxCharacters = 500
+
+    static func words(from raw: String) -> [String] {
+        ExactDictationRules.words(in: raw)
+    }
+
+    static func adding(_ input: String, to raw: String) -> Result<String, RemovedWordsIssue> {
+        let current = words(from: raw)
+        guard let word = ExactDictationRules.normalizedWord(input) else { return .failure(.invalid) }
+        guard !current.contains(word) else { return .failure(.duplicate) }
+        guard current.count < maxWords else { return .failure(.limit) }
+        let updated = (current + [word]).sorted()
+        let encoded = updated.joined(separator: ", ")
+        guard encoded.count <= maxCharacters else { return .failure(.length) }
+        return .success(encoded)
+    }
+
+    static func removing(_ word: String, from raw: String) -> String {
+        words(from: raw).filter { $0 != word }.joined(separator: ", ")
     }
 }
 
