@@ -2,13 +2,17 @@
 
 ## Current Status
 
-- Status as of: 2026-11-17 (Europe/Moscow).
+- Status as of: 2026-11-25 (Europe/Moscow).
+- Active work: **optional Hy-MT3 Translate-only package** experiment on branch `kestgalax/hy-mt3-translation` (base `5605671`). `mlx-swift-lm` is pinned 3.32.3 for `hunyuan_v1_dense`; the catalog gains an optional `cleanup.hy-mt3-1.8b-4bit` package that can only be chosen explicitly for a Translate binding. Deliverable is a local signed Debug build only — no version bump, tag, merge, push or publication. Narrow amendment: [ADR-012](decisions/ADR-012-selection-transform.md). Task: [spec](specs/tasks/hy-mt3-translation.md).
 - Released: **0.12.0 (37)**, tag `v0.12.0` / `023242b`, published stable/latest 2026-11-16T21:06:13Z; previous stable **0.11.1 (36)** / `5bc877b`. Accepted application behavior for 0.11.1 stays frozen at `f0cff02`. PR [#41](https://github.com/kestgalax/carrottype/pull/41) merged as `f70a976`.
-- Active work: remove unused Motion OS consumer tooling and refresh the public README / product-intent status for published **0.12.0** (mic priority sheet, typing-speed, live draft). Motion OS is no longer a release gate or dogfood target here.
 - Authorized: none for a new app version. AIDOS stays **private maintainer tooling** — no public cross-promo from CarrotType; schema 2 / `contractVersion: 2` / domain specs remain deferred opt-in.
 - Blocked: none.
 - Last verified: published 0.12.0 evidence remains as recorded below; this change is docs/tooling removal only (no Swift).
 - Next action: land the Motion OS removal; then collect feedback on microphone priority/failover. No further implementation stage or version is selected. [Spec](specs/tasks/smart-mic-priority.md), [sheet design](superpowers/specs/2026-11-16-mic-priority-sheet-design.md).
+
+## Optional Hy-MT3 translation experiment (2026-11-25)
+
+An isolated branch experiments with one optional Translate-only MLX package for selection translation. It reuses the existing `CarrotTypeCleanupHelper`, capsule and source selection. Scope: `mlx-swift-lm` 3.32.3, optional `cleanup.hy-mt3-1.8b-4bit` catalog entry with install-time integrity checks, explicit per-binding `specializedModelID`, helper protocol v4, and UI hints in Models and Text actions. Excluded: dictation/formatting, Smart, Custom, automatic fallback, global mode, new runtime, macOS-minimum bump and any publication. Acceptance is a local signed Debug build plus documented real RU→EN/EN→RU helper results and regressions for Gemma/Qwen; the macOS 14 runtime check and user quality acceptance stay open. [ADR-012 amendment](decisions/ADR-012-selection-transform.md), [task spec](specs/tasks/hy-mt3-translation.md).
 
 ## Motion OS removed (2026-11-17)
 

@@ -60,3 +60,12 @@ Dictation; General now holds application preferences only. The Ready-only cleanu
 uses the same `ModelManager` path as Models. This is a location/UI change, not a change to the
 decisions above: rules, prompt purpose, persistence keys, models, helper protocol and validation
 are unchanged.
+
+## 2026-11-25 cross-reference — optional Translate-only package
+
+[ADR-012](ADR-012-selection-transform.md) gained a narrow amendment allowing one optional
+Translate-only package (Hy-MT3 1.8B 4-bit) to be selected explicitly for a Translate binding. It
+does **not** enter the offered dictation/formatting catalog or `CleanupMode`: it is never Smart,
+never a dictation fallback, and it is not listed in the dictation/formatting model picker. The
+dictation rationale above — two offered cleanup models, bounded rules, literal-cleanup fidelity —
+is unchanged.

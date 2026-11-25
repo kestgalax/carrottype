@@ -18,7 +18,8 @@ Secondary loop (ADR-012):
 ```text
 Transform hotkey (default ⌥')
   → read selected text (AX / ⌘C fallback)
-  → on-device LLM via cleanup helper (custom instructions + chosen Smart/Gemma package)
+  → on-device LLM via cleanup helper (custom instructions + chosen Smart/Gemma package,
+    or an explicitly chosen optional Translate-only Hy-MT3 package)
   → Status Capsule result (Copy / Close; no auto-replace)
 ```
 
@@ -59,7 +60,8 @@ Transform hotkey (default ⌥')
 - **STT (0.4.0, ADR-016):** only `stt.parakeet-ultra` via FluidAudio CoreML. No STT picker, Whisper adapter/dependency or Apple SpeechAnalyzer runtime. Installed Ultra is reused; absent Ultra requires an explicit download. Legacy/unknown saved STT ids migrate to Ultra without deleting weights or silently downloading. Storage inventories known retired directories separately with confirmed optional deletion; shared Apple system assets and unknown experimental models are untouched.
 - **Cleanup:** Off / Light heuristics; Smart / Smart+ via Qwen3 MLX; optional **Gemma 4 E2B** MLX (`cleanup.gemma4-e2b-4bit`, ADR-010) — all LLM cleanup in `CarrotTypeCleanupHelper` (`mlx-swift-lm`, ADR-005 + ADR-009). Host downloads Hub snapshots with optional catalog `hubRevision` (ADR-015); inference is out-of-process (stdin/stdout JSON, helper exits). Helper rejects `modelDirectory` outside Application Support `carrottype/models/`.
 - **Selection transform (ADR-012):** same helper + packages; General **bindings** (hotkey + Translate with user language pair / Custom instruction + model); Translate uses `NLLanguageRecognizer` flip; result in Status Capsule (Copy / Close + optional direction); not required for Ready.
-- Engines are selected through `STTEngine` / `CleanupEngine` adapters (`DictationPipeline`); transform reuses the MLX cleanup engine with non-nil instructions.
+- **Optional Translate-only package (ADR-012 amendment, 2026-11-25):** `cleanup.hy-mt3-1.8b-4bit` is a cleanup-role catalog entry with `translateOnly: true`. It is downloadable/deletable in Models with the hint “Рекомендуется для перевода”, may be chosen explicitly for a Translate binding through `TransformBinding.specializedModelID`, and is excluded from `CleanupMode`, dictation/formatting, Smart and Custom. It is never chosen by fallback, even when it is the only Ready package. Install validates the pinned revision, `hunyuan_v1_dense` 4-bit affine/group-64 config, shard list/size and the weights SHA-256 before publishing Ready; relaunch validates revision and file presence/sizes without re-hashing weights.
+- Engines are selected through `STTEngine` / `CleanupEngine` adapters (`DictationPipeline`); transform reuses the MLX cleanup engine with a structured v4 request (`operation` + optional `targetCode`/`specializedModelID`).
 - Live draft (ADR-014): catalog `supportsStreaming` + Settings toggle (default off); Ultra runs ~1 s single-flight **offline** re-transcribes of accumulated PCM for Capsule (OpenBot-style); last two words muted; Capsule grows with text; stop always uses session WAV file STT → cleanup → paste.
 - Settings model UX: Ultra state/download/cancel/retry/delete without an STT picker. Cleanup modes remain Ready-only selectable; Ready-but-inactive Qwen3 0.6B/Gemma rows retain **Make active**; Smart+ is compatibility-only from 0.8.0 (ADR-018).
 - Idle resource policy: mic meter only when the user enables it in Settings (not on window open); language changes update copy via `L10n` without remounting Settings; permission poll stops when Ready; STT unloads after each session; Smart MLX lives only in the helper process (ADR-009) so host idle stays near cold start.

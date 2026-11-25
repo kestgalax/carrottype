@@ -10,7 +10,7 @@ Pinned in `macos/CarrotType.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/P
 |---------|------|-------------------|
 | Sparkle 2.10.1 | Native app updater (ADR-017) | Exact SPM revision `ab7d71291238df6e0492143b120c9b696a35f603`; binary checksum in upstream manifest; archive and feed Ed25519 verification |
 | FluidAudio | Parakeet CoreML STT / live draft | SPM revision pin; HTTPS Hub via library; **no app-level file SHA** |
-| mlx-swift-lm (+ mlx-swift) | Cleanup helper inference | Runs only in `CarrotTypeCleanupHelper` |
+| mlx-swift-lm (+ mlx-swift) | Cleanup helper inference | Runs only in `CarrotTypeCleanupHelper`; `mlx-swift-lm` pinned 3.32.3 (`hunyuan_v1_dense` loader; mlx-swift 0.32.3) |
 | swift-huggingface | Hub snapshot download for MLX packages | Catalog `hubRevision` (ADR-015) |
 | swift-transformers / transitive | Via mlx / HF stack | Transitive pins in `Package.resolved` |
 
@@ -21,7 +21,15 @@ Add or replace a **direct** dependency only with an ADR (or explicit engine ADR 
 | Kind | Mechanism |
 |------|-----------|
 | MLX cleanup (Qwen / Gemma Hub snapshot) | Catalog `hubRevision` → `HubClient.downloadSnapshot(revision:)`; `.hub-revision` marker on disk |
+| Hy-MT3 1.8B 4-bit (optional Translate-only) | Same pinned-revision download, plus install-time integrity: `model_type` `hunyuan_v1_dense`, 4-bit affine/group 64 quantization, shard list/size from `model.safetensors.index.json`, weights byte size 1 007 776 125 and SHA-256 `f97304e9768fff5052717965f787af81f3336beaabd01d731f20761f4cf6968b`, tokenizer/config/template present. Relaunch checks revision + file presence/sizes without re-hashing 1 GB |
 | Parakeet (FluidAudio) | Library version + HTTPS; residual: trust FluidAudio + Hub tip for that library’s download API |
+
+The Hy-MT3 snapshot is a third-party MLX conversion (NetProjects) of Tencent’s Apache-2.0 base
+`tencent/Hy-MT3-1.8B` @ `57bf8ed7fc31768b33da091fdfe0bd018d94567e`; the pinned conversion
+`netprojects/Hy-MT3-1.8B-MLX-4bit` @ `b8458d180fbf10ecc0af2152e037709fb46ada06` keeps Tencent’s
+`LICENSE.txt` and a `NOTICE` describing the conversion. Residual risk: conversion ancestry is
+asserted by the card, not independently re-derived; the weights digest above is the LFS digest
+verified locally. The package is optional and never downloaded implicitly.
 
 ## Application Support vs Hub cache
 
