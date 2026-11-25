@@ -22,38 +22,75 @@ actor QwenCleanupEngine: CleanupEngine {
     private static let timeoutNanoseconds: UInt64 = 120_000_000_000
 
     func formatDictation(text: String, mode: CleanupMode, modelDirectory: URL?, rules: DictationRules) async throws -> String {
-        try await run(text: text, mode: mode, modelDirectory: modelDirectory, instructions: nil, rules: rules.normalized)
+        try await run(
+            text: text, mode: mode.rawValue, modelDirectory: modelDirectory,
+            instructions: nil, operation: .dictation, rules: rules.normalized
+        )
     }
 
     func cleanup(text: String, mode: CleanupMode, modelDirectory: URL?, instructions: String?) async throws -> String {
         do {
-            return try await run(text: text, mode: mode, modelDirectory: modelDirectory, instructions: instructions, rules: nil)
+            return try await run(
+                text: text, mode: mode.rawValue, modelDirectory: modelDirectory,
+                instructions: instructions, operation: .custom, rules: nil
+            )
         } catch let failure as DictationModelFailure {
             // Selection transforms retain their existing localised error contract (ADR-012).
             throw failure == .modelUnavailable ? CleanupEngineError.modelMissing : .generationFailed
         }
     }
 
-    private func run(
+    /// Selection transform with a structured operation (v4). The specialized package ID is only
+    /// sent for an explicit Translate-only choice; general modes keep the previous framing.
+    func cleanup(
         text: String,
-        mode: CleanupMode,
+        mode: String,
         modelDirectory: URL?,
         instructions: String?,
+        operation: CleanupOperation,
+        targetCode: String?,
+        specializedModelID: String?
+    ) async throws -> String {
+        do {
+            return try await run(
+                text: text, mode: mode, modelDirectory: modelDirectory,
+                instructions: instructions, operation: operation, targetCode: targetCode,
+                specializedModelID: specializedModelID, rules: nil
+            )
+        } catch let failure as DictationModelFailure {
+            throw failure == .modelUnavailable ? CleanupEngineError.modelMissing : .generationFailed
+        }
+    }
+
+    private func run(
+        text: String,
+        mode: String,
+        modelDirectory: URL?,
+        instructions: String?,
+        operation: CleanupOperation,
+        targetCode: String? = nil,
+        specializedModelID: String? = nil,
         rules: DictationRules?
     ) async throws -> String {
-        switch mode {
-        case .off:
-            return text
-        case .light:
-            return TextCleanup.apply(text, mode: .light)
-        case .smart, .smartPlus, .gemma:
-            break
+        if operation == .dictation || operation == .custom {
+            if let cleanupMode = CleanupMode(rawValue: mode) {
+                switch cleanupMode {
+                case .off:
+                    return text
+                case .light:
+                    return TextCleanup.apply(text, mode: .light)
+                case .smart, .smartPlus, .gemma:
+                    break
+                }
+            }
         }
 
         #if arch(arm64)
         guard let modelDirectory else { throw DictationModelFailure.modelUnavailable }
-        guard QwenCleanupPackage.isPackageReady(at: modelDirectory) else {
-            throw DictationModelFailure.modelUnavailable
+        if specializedModelID == nil {
+            guard QwenCleanupPackage.isPackageReady(at: modelDirectory) else {
+                throw DictationModelFailure.modelUnavailable
+            }
         }
         guard let helperURL = Self.helperExecutableURL() else {
             throw CleanupEngineError.helperMissing
@@ -61,10 +98,13 @@ actor QwenCleanupEngine: CleanupEngine {
 
         let request = CleanupHelperRequest(
             text: text,
-            mode: mode.rawValue,
+            mode: mode,
             modelDirectory: modelDirectory.path,
+            operation: operation,
             instructions: instructions,
-            purpose: instructions?.isEmpty == false ? "transform" : "dictation", dictationRules: rules
+            targetCode: targetCode,
+            specializedModelID: specializedModelID,
+            dictationRules: rules
         )
         let requestData = try JSONEncoder().encode(request)
         let data: Data

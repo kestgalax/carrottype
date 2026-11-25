@@ -366,6 +366,29 @@ final class ModelManager: ObservableObject {
         return status(for: packageID).isReady
     }
 
+    // MARK: - Optional Translate-only package (ADR-012 amendment)
+
+    /// Cleanup-role packages that are only selectable by an explicit Translate binding.
+    var translateOnlyPackages: [CatalogPackage] {
+        cleanupPackages.filter(\.translateOnly)
+    }
+
+    func isTranslatePackageReady(packageID: String) -> Bool {
+        guard let package = package(id: packageID), package.translateOnly else { return false }
+        return status(for: packageID).isReady
+    }
+
+    /// Directory for an explicitly chosen Translate-only package, if Ready with the pinned revision.
+    func translationModelDirectory(packageID: String) -> URL? {
+        guard let package = package(id: packageID),
+              package.translateOnly,
+              status(for: packageID).isReady
+        else { return nil }
+        let dir = packageDirectory(for: package)
+        let revision = package.hubRevision ?? HyTranslationModel.revision
+        return QwenCleanupPackage.isTranslationPackageReady(at: dir, expectedRevision: revision, expectedWeightBytes: package.hubWeightBytes) ? dir : nil
+    }
+
     // MARK: - Private
 
     private func downloadParakeetSnapshot(_ package: CatalogPackage) {
@@ -447,16 +470,27 @@ final class ModelManager: ObservableObject {
             defer { progressPump.cancel() }
 
             do {
+                let validation: ((URL) throws -> Void)? = package.translateOnly
+                    ? { url in
+                        try QwenCleanupPackage.validateTranslationPackage(
+                            at: url,
+                            expectedWeightBytes: package.hubWeightBytes,
+                            expectedSHA256: package.hubWeightSHA256
+                        )
+                    }
+                    : nil
                 try await QwenCleanupPackage.downloadPackage(
                     repoID: repoID,
                     to: destination,
-                    revision: pinnedRevision
-                ) { fraction in
-                    // Same hop as Parakeet; ignore broken Hub 0% samples.
-                    if fraction > 0.01 {
-                        report(fraction)
-                    }
-                }
+                    revision: pinnedRevision,
+                    onProgress: { fraction in
+                        // Same hop as Parakeet; ignore broken Hub 0% samples.
+                        if fraction > 0.01 {
+                            report(fraction)
+                        }
+                    },
+                    installValidation: validation
+                )
                 await MainActor.run {
                     guard let self, !Task.isCancelled else { return }
                     self.snapshotTasks[packageID] = nil
@@ -542,6 +576,10 @@ final class ModelManager: ObservableObject {
                 packageID: package.id
             )
         case "mlx-lm":
+            if package.translateOnly {
+                guard let revision = package.hubRevision else { return false }
+                return QwenCleanupPackage.isTranslationPackageReady(at: dir, expectedRevision: revision, expectedWeightBytes: package.hubWeightBytes)
+            }
             return QwenCleanupPackage.isPackageReady(at: dir, expectedRevision: package.hubRevision)
         default:
             return false

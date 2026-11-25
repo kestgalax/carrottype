@@ -197,12 +197,19 @@ actor TypedFailureEngine: CleanupEngine {
         print("PASS conservative output guards: missing/changed numbers, negations, question/quote/code/URL loss and introduced Cyrillic")
 
         let request = CleanupHelperRequest(text: "fixture", mode: "smart", modelDirectory: "/fixture",
-            purpose: "dictation", dictationRules: rules)
+            operation: .dictation, dictationRules: rules)
         let decoded = try JSONDecoder().decode(CleanupHelperRequest.self, from: JSONEncoder().encode(request))
-        precondition(decoded.v == 3 && decoded.purpose == "dictation" && decoded.dictationRules == rules && decoded.instructions == nil)
-        let transform = CleanupHelperRequest(text: "fixture", mode: "gemma", modelDirectory: "/fixture", instructions: "Translate")
-        precondition(transform.purpose == "transform" && transform.dictationRules == nil)
-        print("PASS helper contract: explicit purpose/rules distinct from transform instructions")
+        precondition(decoded.v == 4 && decoded.operation == .dictation && decoded.dictationRules == rules && decoded.instructions == nil)
+        let transform = CleanupHelperRequest(text: "fixture", mode: "gemma", modelDirectory: "/fixture",
+            operation: .custom, instructions: "Translate")
+        precondition(transform.operation == .custom && transform.dictationRules == nil)
+        let specialized = CleanupHelperRequest(text: "fixture", mode: HyTranslationModel.packageID,
+            modelDirectory: "/fixture", operation: .translate, targetCode: "ru",
+            specializedModelID: HyTranslationModel.packageID)
+        precondition(specialized.operation == .translate && specialized.targetCode == "ru"
+            && specialized.specializedModelID == HyTranslationModel.packageID)
+        precondition(HyTranslationModel.isAllowedTarget("en") && !HyTranslationModel.isAllowedTarget("xx"))
+        print("PASS helper contract: structured operation/rules, independent transform instructions, bounded translate target")
 
         precondition(AppTheme.load(defaults: defaults) == .system)
         defaults.set("unknown", forKey: AppTheme.defaultsKey)

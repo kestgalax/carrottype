@@ -12,8 +12,17 @@ struct UltraModelChecks {
             let stt = source.packages.filter { $0.role == .stt }
             expect(stt.count == 1 && stt[0].id == "stt.parakeet-ultra", "only Ultra offered, including fallback")
             expect(stt[0].recommended && stt[0].supportsStreaming && stt[0].downloadable, "Ultra ready for download/live draft")
-            expect(Set(source.packages.filter { $0.role == .cleanup }.map(\.id)) == Set(["cleanup.qwen3-0.6b-4bit", "cleanup.qwen3-1.7b-4bit", "cleanup.gemma4-e2b-4bit"]), "all cleanup choices preserved")
+            expect(Set(source.packages.filter { $0.role == .cleanup }.map(\.id)) == Set([
+                "cleanup.qwen3-0.6b-4bit", "cleanup.qwen3-1.7b-4bit", "cleanup.gemma4-e2b-4bit",
+                "cleanup.hy-mt3-1.8b-4bit",
+            ]), "all cleanup choices preserved, including the optional translator")
+            let translateOnly = source.packages.filter { $0.translateOnly }
+            expect(translateOnly.map(\.id) == ["cleanup.hy-mt3-1.8b-4bit"], "only Hy is translate-only")
+            expect(translateOnly[0].hubRevision == HyTranslationModel.revision, "translator revision is pinned")
         }
+        expect(Set(CleanupMode.allCases.compactMap(\.requiredPackageID)) == Set([
+            "cleanup.qwen3-0.6b-4bit", "cleanup.qwen3-1.7b-4bit", "cleanup.gemma4-e2b-4bit",
+        ]), "dictation/formatting modes never include the translate-only package")
         let suite = "carrottype-migration-tests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

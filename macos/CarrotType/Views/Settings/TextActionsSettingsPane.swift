@@ -40,7 +40,7 @@ struct TextActionsSettingsPane: View {
                 }
                 .disabled(!appState.canAddTransformBinding)
 
-                if appState.selectableTransformModes.isEmpty {
+                if !appState.hasAnyTransformModel {
                     Text(L10n.t("transform.model_none", locale: locale))
                         .foregroundStyle(.secondary)
                     Button(L10n.t("status.open_models", locale: locale), action: onOpenModels)
@@ -86,9 +86,10 @@ private struct TransformBindingEditor: View {
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(current.chord.displayString).monospaced()
-                    Text(current.cleanupMode.title(locale: locale)).font(.caption).foregroundStyle(.secondary)
+                    Text(appState.transformChoiceTitle(current.modelChoice, locale: locale))
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                if !appState.transformModes(for: current.cleanupMode).contains(current.cleanupMode) {
+                if appState.resolveTransformModel(for: current).effective == nil {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
                 }
             }
@@ -119,22 +120,22 @@ private struct TransformBindingEditor: View {
             }
 
             Picker(L10n.t("transform.model", locale: locale), selection: modeBinding) {
-                if !appState.transformModes(for: current.cleanupMode).contains(current.cleanupMode) {
-                    Text(String(format: L10n.t("transform.model_unavailable", locale: locale), current.cleanupMode.title(locale: locale)))
-                        .tag(current.cleanupMode)
+                let choices = appState.transformChoices(for: current.kind, requested: current.modelChoice)
+                if !choices.contains(current.modelChoice) {
+                    Text(String(format: L10n.t("transform.model_unavailable", locale: locale),
+                                appState.transformChoiceTitle(current.modelChoice, locale: locale)))
+                        .tag(current.modelChoice)
                         .disabled(true)
                 }
-                ForEach(appState.transformModes(for: current.cleanupMode)) { mode in
-                    Text(mode.title(locale: locale)).tag(mode)
+                ForEach(choices) { choice in
+                    Text(modelLabel(for: choice)).tag(choice)
                 }
             }
-            if !appState.transformModes(for: current.cleanupMode).contains(current.cleanupMode) {
-                if let fallback = TransformModelSelection.resolve(requested: current.cleanupMode, available: appState.transformModes(for: current.cleanupMode)) {
-                    Text(String(format: L10n.t("transform.model_fallback", locale: locale), current.cleanupMode.title(locale: locale), fallback.title(locale: locale)))
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text(L10n.t("transform.model_none", locale: locale)).font(.caption).foregroundStyle(.secondary)
-                }
+            if appState.resolveTransformModel(for: current).effective == nil {
+                Text(L10n.t("transform.model_none", locale: locale)).font(.caption).foregroundStyle(.secondary)
+                Button(L10n.t("status.open_models", locale: locale), action: onOpenModels)
+            } else if let resolution = fallbackExplanation {
+                Text(resolution).font(.caption).foregroundStyle(.secondary)
                 Button(L10n.t("status.open_models", locale: locale), action: onOpenModels)
             }
 
@@ -190,14 +191,29 @@ private struct TransformBindingEditor: View {
         )
     }
 
-    private var modeBinding: Binding<CleanupMode> {
+    private var modeBinding: Binding<TransformModelChoice> {
         Binding(
-            get: { current.cleanupMode },
-            set: { mode in
-                var next = current
-                next.cleanupMode = mode
-                appState.updateTransformBinding(next)
+            get: { current.modelChoice },
+            set: { choice in
+                appState.setTransformModel(for: current, choice: choice)
             }
+        )
+    }
+
+    /// “Recommended for translation” hint on the Translate-only package row.
+    private func modelLabel(for choice: TransformModelChoice) -> String {
+        let title = appState.transformChoiceTitle(choice, locale: locale)
+        guard choice.isSpecialized else { return title }
+        return title + " · " + L10n.t("transform.model_recommended_translate", locale: locale)
+    }
+
+    private var fallbackExplanation: String? {
+        let resolution = appState.resolveTransformModel(for: current)
+        guard resolution.didFallback, let effective = resolution.effective else { return nil }
+        return String(
+            format: L10n.t("transform.model_fallback", locale: locale),
+            appState.transformChoiceTitle(resolution.requested, locale: locale),
+            appState.transformChoiceTitle(effective, locale: locale)
         )
     }
 

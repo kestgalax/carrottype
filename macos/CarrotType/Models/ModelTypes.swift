@@ -131,6 +131,13 @@ struct CatalogPackage: Codable, Identifiable, Hashable {
     let hubRevision: String?
     /// Whether this STT package can drive live draft via `StreamingSTTEngine` (ADR-014).
     let supportsStreaming: Bool
+    /// Translate-only cleanup packages (ADR-012 amendment): explicit Translate bindings only,
+    /// never a dictation/formatting mode, Custom model or automatic fallback.
+    let translateOnly: Bool
+    /// Optional expected byte size of the primary weights shard (Translate-only integrity).
+    let hubWeightBytes: Int64?
+    /// Optional expected SHA-256 of the primary weights shard (Translate-only integrity).
+    let hubWeightSHA256: String?
 
     var approximateSizeLabel: String {
         ByteCountFormatter.string(fromByteCount: approximateBytes, countStyle: .file)
@@ -147,7 +154,7 @@ struct CatalogPackage: Codable, Identifiable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, role, displayName, approximateBytes, languagesBlurb, license
         case recommended, downloadURL, runtimeHint, artifactFileName, hubRepoID, downloadable, sha256
-        case hubRevision, supportsStreaming
+        case hubRevision, supportsStreaming, translateOnly, hubWeightBytes, hubWeightSHA256
     }
 
     init(
@@ -165,7 +172,10 @@ struct CatalogPackage: Codable, Identifiable, Hashable {
         downloadable: Bool = true,
         sha256: String? = nil,
         hubRevision: String? = nil,
-        supportsStreaming: Bool = false
+        supportsStreaming: Bool = false,
+        translateOnly: Bool = false,
+        hubWeightBytes: Int64? = nil,
+        hubWeightSHA256: String? = nil
     ) {
         self.id = id
         self.role = role
@@ -182,6 +192,9 @@ struct CatalogPackage: Codable, Identifiable, Hashable {
         self.sha256 = sha256
         self.hubRevision = hubRevision
         self.supportsStreaming = supportsStreaming
+        self.translateOnly = translateOnly
+        self.hubWeightBytes = hubWeightBytes
+        self.hubWeightSHA256 = hubWeightSHA256
     }
 
     init(from decoder: Decoder) throws {
@@ -201,6 +214,9 @@ struct CatalogPackage: Codable, Identifiable, Hashable {
         sha256 = try container.decodeIfPresent(String.self, forKey: .sha256)
         hubRevision = try container.decodeIfPresent(String.self, forKey: .hubRevision)
         supportsStreaming = try container.decodeIfPresent(Bool.self, forKey: .supportsStreaming) ?? false
+        translateOnly = try container.decodeIfPresent(Bool.self, forKey: .translateOnly) ?? false
+        hubWeightBytes = try container.decodeIfPresent(Int64.self, forKey: .hubWeightBytes)
+        hubWeightSHA256 = try container.decodeIfPresent(String.self, forKey: .hubWeightSHA256)
     }
 }
 

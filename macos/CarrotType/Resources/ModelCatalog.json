@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "packages": [
     {
       "id": "stt.parakeet-ultra",
@@ -60,6 +60,24 @@
       "artifactFileName": null,
       "downloadable": true,
       "hubRevision": "238767527555cb75a05732a84dff5d6ba0dd6809"
+    },
+    {
+      "id": "cleanup.hy-mt3-1.8b-4bit",
+      "role": "cleanup",
+      "displayName": "Hy-MT3 1.8B",
+      "approximateBytes": 1020000000,
+      "languagesBlurb": "catalog.blurb.cleanup.hy-mt3-1.8b-4bit",
+      "license": "Apache-2.0",
+      "recommended": false,
+      "downloadURL": "https://huggingface.co/netprojects/Hy-MT3-1.8B-MLX-4bit",
+      "runtimeHint": "mlx-lm",
+      "hubRepoID": "netprojects/Hy-MT3-1.8B-MLX-4bit",
+      "artifactFileName": null,
+      "downloadable": true,
+      "hubRevision": "b8458d180fbf10ecc0af2152e037709fb46ada06",
+      "translateOnly": true,
+      "hubWeightBytes": 1007776125,
+      "hubWeightSHA256": "f97304e9768fff5052717965f787af81f3336beaabd01d731f20761f4cf6968b"
     }
   ]
 }

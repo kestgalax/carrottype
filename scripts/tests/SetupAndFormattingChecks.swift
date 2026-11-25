@@ -83,10 +83,16 @@ struct SetupAndFormattingChecks {
         precondition(caretCalls == 1 && statsCount == 1 && clipboardWrites == 1 && trialCalls == 1)
         print("PASS delivery: trial skips caret/clipboard/stats closure; normal output delivered exactly once")
 
-        precondition(TransformModelSelection.resolve(requested: .smartPlus, available: [.smart, .smartPlus]) == .smartPlus)
-        precondition(TransformModelSelection.resolve(requested: .gemma, available: [.smart, .smartPlus]) == .smart)
-        precondition(TransformModelSelection.resolve(requested: .smart, available: []) == nil)
-        precondition(TransformModelSelection.resolve(requested: .off, available: [.off, .light]) == nil)
+        func resolve(_ requested: TransformModelChoice, _ ready: [CleanupMode],
+                     kind: TransformKind = .translate) -> TransformModelChoice? {
+            TransformModelSelection.resolve(kind: kind, requested: requested,
+                readyGeneral: ready, readySpecialized: []).effective
+        }
+        precondition(resolve(.general(.smartPlus), [.smart, .smartPlus]) == .general(.smartPlus))
+        precondition(resolve(.general(.gemma), [.smart, .smartPlus]) == .general(.smart))
+        precondition(resolve(.general(.smart), []) == nil)
+        precondition(resolve(.general(.off), [.off, .light]) == nil)
+        precondition(resolve(.specialized("cleanup.hy-mt3-1.8b-4bit"), [.smart]) == .general(.smart))
         let name = "carrottype.setup-checks.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }

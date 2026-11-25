@@ -56,6 +56,9 @@ struct TransformBinding: Identifiable, Codable, Equatable {
     var cleanupMode: CleanupMode
     var languageA: String
     var languageB: String
+    /// Explicit Translate-only package choice (ADR-012 amendment). Absent means the previous
+    /// `cleanupMode` behavior; old saved JSON without this key decodes unchanged.
+    var specializedModelID: String?
 
     static let maxCount = 5
 
@@ -67,8 +70,17 @@ struct TransformBinding: Identifiable, Codable, Equatable {
             customInstruction: "",
             cleanupMode: cleanupMode.usesMLXHelper ? cleanupMode : .smart,
             languageA: "ru",
-            languageB: "en"
+            languageB: "en",
+            specializedModelID: nil
         )
+    }
+
+    /// Current model choice: an explicit Translate-only package or the general cleanup mode.
+    var modelChoice: TransformModelChoice {
+        if let id = specializedModelID?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty {
+            return .specialized(id)
+        }
+        return .general(cleanupMode)
     }
 
     mutating func ensureDistinctLanguages() {
@@ -83,6 +95,19 @@ struct TransformBinding: Identifiable, Codable, Equatable {
         }
         if languageA == languageB {
             languageB = languageA == "en" ? "ru" : "en"
+        }
+    }
+
+    /// A specialized package is meaningful only for Translate; Custom always uses its general mode.
+    mutating func normalizeModelChoice() {
+        if kind != .translate {
+            specializedModelID = nil
+        }
+        if let id = specializedModelID?.trimmingCharacters(in: .whitespacesAndNewlines), id.isEmpty {
+            specializedModelID = nil
+        }
+        if !cleanupMode.usesMLXHelper {
+            cleanupMode = .smart
         }
     }
 }
@@ -101,9 +126,7 @@ enum TransformBindingsStore {
            var decoded = try? JSONDecoder().decode([TransformBinding].self, from: data) {
             for i in decoded.indices {
                 decoded[i].ensureDistinctLanguages()
-                if !decoded[i].cleanupMode.usesMLXHelper {
-                    decoded[i].cleanupMode = .smart
-                }
+                decoded[i].normalizeModelChoice()
             }
             return Array(decoded.prefix(TransformBinding.maxCount))
         }
@@ -118,6 +141,7 @@ enum TransformBindingsStore {
         var copy = Array(bindings.prefix(TransformBinding.maxCount))
         for i in copy.indices {
             copy[i].ensureDistinctLanguages()
+            copy[i].normalizeModelChoice()
         }
         if let data = try? JSONEncoder().encode(copy) {
             defaults.set(data, forKey: defaultsKey)
@@ -130,10 +154,18 @@ enum TransformBindingsStore {
               let decoded = try? JSONDecoder().decode([TransformBinding].self, from: data) else {
             return []
         }
-        return Set(decoded.compactMap { $0.cleanupMode.requiredPackageID })
+        var ids = Set(decoded.compactMap { $0.cleanupMode.requiredPackageID })
+        for binding in decoded {
+            if let specialized = binding.specializedModelID?
+                .trimmingCharacters(in: .whitespacesAndNewlines), !specialized.isEmpty {
+                ids.insert(specialized)
+            }
+        }
+        return ids
     }
 
     /// After a cleanup package is deleted, point bindings at another MLX mode.
+    /// An explicit specialized choice is simply cleared; the binding keeps its general mode.
     static func remapCleanupMode(
         removingPackageID: String,
         fallback: CleanupMode,
@@ -147,6 +179,11 @@ enum TransformBindingsStore {
         let mode = fallback.usesMLXHelper ? fallback : .smart
         var changed = false
         for i in decoded.indices {
+            if let specialized = decoded[i].specializedModelID,
+               specialized.caseInsensitiveCompare(removingPackageID) == .orderedSame {
+                decoded[i].specializedModelID = nil
+                changed = true
+            }
             if decoded[i].cleanupMode.requiredPackageID == removingPackageID {
                 decoded[i].cleanupMode = mode
                 changed = true
@@ -200,7 +237,8 @@ enum TransformBindingsStore {
                 customInstruction: instruction,
                 cleanupMode: mode,
                 languageA: "ru",
-                languageB: "en"
+                languageB: "en",
+                specializedModelID: nil
             ),
         ]
     }

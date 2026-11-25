@@ -689,11 +689,69 @@ final class AppState: ObservableObject {
         [.smart, .gemma].filter { modelManager.isCleanupPackageReady(for: $0) }
     }
 
+    /// Ready Translate-only packages (explicit selection only; never fallback).
+    var readyTranslateSpecializedIDs: [String] {
+        modelManager.translateOnlyPackages
+            .filter { modelManager.isTranslatePackageReady(packageID: $0.id) }
+            .map(\.id)
+    }
+
+    var hasAnyTransformModel: Bool {
+        !selectableTransformModes.isEmpty || !readyTranslateSpecializedIDs.isEmpty
+    }
+
     /// Legacy is visible/runnable only for an existing binding already using it.
     func transformModes(for requested: CleanupMode) -> [CleanupMode] {
         var modes = selectableTransformModes
         if requested == .smartPlus, modelManager.isCleanupPackageReady(for: .smartPlus) { modes.append(.smartPlus) }
         return modes
+    }
+
+    /// Picker contents for a binding: general Ready modes, plus Translate-only packages for Translate.
+    func transformChoices(for kind: TransformKind, requested: TransformModelChoice) -> [TransformModelChoice] {
+        var general = transformModes(for: requested.generalMode ?? .smart)
+        if requested.generalMode == .smartPlus, !general.contains(.smartPlus),
+           modelManager.isCleanupPackageReady(for: .smartPlus) {
+            general.append(.smartPlus)
+        }
+        return TransformModelSelection.explicitChoices(
+            kind: kind,
+            requested: requested,
+            readyGeneral: general,
+            readySpecialized: readyTranslateSpecializedIDs
+        )
+    }
+
+    func transformChoiceTitle(_ choice: TransformModelChoice, locale: Locale) -> String {
+        switch choice {
+        case .general(let mode):
+            return mode.title(locale: locale)
+        case .specialized(let packageID):
+            return modelManager.package(id: packageID)?.displayName ?? packageID
+        }
+    }
+
+    func resolveTransformModel(for binding: TransformBinding) -> TransformModelSelection.Resolution {
+        TransformModelSelection.resolve(
+            kind: binding.kind,
+            requested: binding.modelChoice,
+            readyGeneral: transformModes(for: binding.cleanupMode),
+            readySpecialized: readyTranslateSpecializedIDs
+        )
+    }
+
+    /// Selecting a general model clears any explicit Translate-only choice; selecting a specialized
+    /// package keeps the general mode for the previous fallback behavior.
+    func setTransformModel(for binding: TransformBinding, choice: TransformModelChoice) {
+        var next = binding
+        switch choice {
+        case .general(let mode):
+            next.cleanupMode = mode
+            next.specializedModelID = nil
+        case .specialized(let packageID):
+            next.specializedModelID = packageID
+        }
+        updateTransformBinding(next)
     }
 
     var canAddTransformBinding: Bool {
@@ -732,8 +790,11 @@ final class AppState: ObservableObject {
         guard let index = next.firstIndex(where: { $0.id == binding.id }) else { return }
         var updated = binding
         updated.ensureDistinctLanguages()
-        if !updated.cleanupMode.usesMLXHelper {
-            updated.cleanupMode = preferredTransformCleanupMode()
+        updated.normalizeModelChoice()
+        if let specialized = updated.specializedModelID,
+           let package = modelManager.package(id: specialized),
+           !package.translateOnly {
+            updated.specializedModelID = nil
         }
         next[index] = updated
         hotkey.replaceTransformBindings(next)
@@ -880,24 +941,49 @@ final class AppState: ObservableObject {
         }
 
         guard let mode = TransformModelSelection.resolve(
-            requested: binding.cleanupMode, available: transformModes(for: binding.cleanupMode)
-        ) else {
+            kind: binding.kind,
+            requested: binding.modelChoice,
+            readyGeneral: transformModes(for: binding.cleanupMode),
+            readySpecialized: readyTranslateSpecializedIDs
+        ).effective else {
             lastSessionError = L10n.t("error.transform_model_missing", locale: locale)
             menuBarMode = .error
             refreshMenuBarMode()
             return
         }
-        if mode != binding.cleanupMode {
+
+        // Persist a general fallback as before. An explicit Translate-only choice is never rewritten:
+        // it stays saved and the picker explains the substitution.
+        if let general = mode.generalMode, general != binding.cleanupMode {
             var fixed = binding
-            fixed.cleanupMode = mode
+            fixed.cleanupMode = general
             updateTransformBinding(fixed)
         }
 
-        guard let modelDirectory = modelManager.cleanupModelDirectory(for: mode) else {
-            lastSessionError = L10n.t("error.transform_model_missing", locale: locale)
-            menuBarMode = .error
-            refreshMenuBarMode()
-            return
+        let modelDirectory: URL
+        let helperMode: String
+        let specializedModelID: String?
+        switch mode {
+        case .general(let general):
+            guard let directory = modelManager.cleanupModelDirectory(for: general) else {
+                lastSessionError = L10n.t("error.transform_model_missing", locale: locale)
+                menuBarMode = .error
+                refreshMenuBarMode()
+                return
+            }
+            modelDirectory = directory
+            helperMode = general.rawValue
+            specializedModelID = nil
+        case .specialized(let packageID):
+            guard let directory = modelManager.translationModelDirectory(packageID: packageID) else {
+                lastSessionError = L10n.t("error.transform_model_missing", locale: locale)
+                menuBarMode = .error
+                refreshMenuBarMode()
+                return
+            }
+            modelDirectory = directory
+            helperMode = packageID
+            specializedModelID = packageID
         }
 
         beginTransformPresentation()
@@ -908,8 +994,10 @@ final class AppState: ObservableObject {
 
         do {
             let selected = try await SelectionTextService.readSelectedText()
-            let instruction: String
+            let instruction: String?
+            let operation: CleanupOperation
             var direction: String?
+            var targetCode: String?
             switch binding.kind {
             case .translate:
                 let uiCode = locale.language.languageCode?.identifier ?? "en"
@@ -924,10 +1012,11 @@ final class AppState: ObservableObject {
                     languageB: binding.languageB,
                     preferredTarget: preferred
                 )
-                instruction = LanguagePairDetector.translateInstruction(
-                    targetCode: flip.targetCode,
-                    uiLocale: locale
-                )
+                targetCode = flip.targetCode
+                instruction = specializedModelID == nil
+                    ? LanguagePairDetector.translateInstruction(targetCode: flip.targetCode, uiLocale: locale)
+                    : nil
+                operation = .translate
                 direction = LanguagePairDetector.directionLabel(
                     sourceCode: flip.sourceCode,
                     targetCode: flip.targetCode
@@ -941,13 +1030,17 @@ final class AppState: ObservableObject {
                     return
                 }
                 instruction = trimmed
+                operation = .custom
             }
 
             let result = try await pipeline.transform(
                 text: selected,
-                mode: mode,
+                mode: helperMode,
                 modelDirectory: modelDirectory,
-                instructions: instruction
+                instructions: instruction,
+                operation: operation,
+                targetCode: specializedModelID == nil ? nil : targetCode,
+                specializedModelID: specializedModelID
             )
             lastSessionError = nil
             menuBarMode = .idle

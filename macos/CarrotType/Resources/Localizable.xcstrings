@@ -7446,6 +7446,74 @@
           }
         }
       }
+    },
+    "translate.section": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевод"
+          }
+        }
+      }
+    },
+    "translate.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hy-MT3 is an optional translation-only package. Installing it changes nothing: choose it for a specific “Translate selection” action in Text actions. It is not part of dictation, Smart or Custom."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hy-MT3 — необязательный пакет только для перевода. Установка сама по себе ничего не переключает: выберите его для конкретного действия «Перевести выделенное» в разделе «Текстовые действия». В диктовку, Smart и Custom он не входит."
+          }
+        }
+      }
+    },
+    "catalog.blurb.cleanup.hy-mt3-1.8b-4bit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation across ~100 languages. Runs locally and is used only by “Translate selection”."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевод между ~100 языками. Работает локально, только для «Перевести выделенное»."
+          }
+        }
+      }
+    },
+    "transform.model_recommended_translate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recommended for translation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Рекомендуется для перевода"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

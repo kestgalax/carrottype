@@ -37,6 +37,33 @@ func isAllowedModelDirectory(_ candidate: URL) -> Bool {
     return candPath.hasPrefix(prefix)
 }
 
+/// The Translate-only package must be exactly `<modelsRoot>/<packageID>` with the pinned revision.
+func isPinnedTranslationDirectory(_ candidate: URL) -> Bool {
+    let expected = allowedModelsRoot()
+        .appendingPathComponent(HyTranslationModel.packageID, isDirectory: true)
+        .resolvingSymlinksInPath().standardizedFileURL.path
+    let candPath = candidate.resolvingSymlinksInPath().standardizedFileURL.path
+    guard candPath == expected else { return false }
+    let marker = candidate.appendingPathComponent(HyTranslationModel.revisionMarkerName)
+    guard let data = try? Data(contentsOf: marker),
+          let actual = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    else { return false }
+    guard actual.caseInsensitiveCompare(HyTranslationModel.revision) == .orderedSame else { return false }
+    // No hashing at request time, but a truncated shard must never reach the loader.
+    let weight = candidate.appendingPathComponent(HyTranslationModel.weightFileName)
+    guard let attributes = try? FileManager.default.attributesOfItem(atPath: weight.path),
+          let size = (attributes[.size] as? NSNumber)?.int64Value,
+          size == HyTranslationModel.weightByteCount
+    else { return false }
+    for name in HyTranslationModel.requiredFileNames {
+        if !FileManager.default.fileExists(atPath: candidate.appendingPathComponent(name).path) {
+            return false
+        }
+    }
+    return true
+}
+
 let data = FileHandle.standardInput.readDataToEndOfFile()
 guard !data.isEmpty else { failInvalid() }
 
@@ -47,21 +74,58 @@ do {
     failInvalid()
 }
 
-guard request.v == CleanupHelperProtocol.version,
-      request.purpose == "dictation" || request.purpose == "transform",
-      !(request.purpose == "dictation" && request.instructions?.isEmpty == false),
-      !(request.purpose == "transform" && (request.instructions?.isEmpty != false || request.dictationRules != nil)),
-      (request.dictationRules?.customRules.count ?? 0) <= DictationRules.customLimit,
-      (request.dictationRules?.removedWords.count ?? 0) <= 500,
-      request.mode == "smart" || request.mode == "smartPlus" || request.mode == "gemma"
-else {
-    failInvalid()
+guard request.v == CleanupHelperProtocol.version else { failInvalid() }
+
+let generalModes = ["smart", "smartPlus", "gemma"]
+let hasInstructions = request.instructions?.isEmpty == false
+let specialized = request.specializedModelID?.trimmingCharacters(in: .whitespacesAndNewlines)
+let hasSpecialized = !(specialized?.isEmpty ?? true)
+
+guard (request.dictationRules?.customRules.count ?? 0) <= DictationRules.customLimit,
+      (request.dictationRules?.removedWords.count ?? 0) <= 500
+else { failInvalid() }
+
+switch request.operation {
+case .dictation:
+    guard !hasSpecialized,
+          request.targetCode == nil,
+          generalModes.contains(request.mode),
+          !hasInstructions
+    else { failInvalid() }
+case .custom:
+    guard !hasSpecialized,
+          request.targetCode == nil,
+          generalModes.contains(request.mode),
+          hasInstructions,
+          request.dictationRules == nil
+    else { failInvalid() }
+case .translate:
+    guard request.dictationRules == nil else { failInvalid() }
+    if hasSpecialized {
+        guard specialized == HyTranslationModel.packageID,
+              request.mode == HyTranslationModel.packageID,
+              !hasInstructions,
+              let target = request.targetCode,
+              HyTranslationModel.isAllowedTarget(target)
+        else { failInvalid() }
+    } else {
+        guard generalModes.contains(request.mode),
+              hasInstructions,
+              request.targetCode == nil
+        else { failInvalid() }
+    }
 }
 
 let directory = URL(fileURLWithPath: request.modelDirectory, isDirectory: true)
 guard isAllowedModelDirectory(directory) else {
     emit(.failure("modelPathRejected"))
     exit(0)
+}
+if hasSpecialized {
+    guard isPinnedTranslationDirectory(directory) else {
+        emit(.failure("modelPathRejected"))
+        exit(0)
+    }
 }
 guard FileManager.default.fileExists(atPath: directory.appendingPathComponent("config.json").path) else {
     emit(.failure("modelMissing"))
@@ -74,7 +138,9 @@ do {
         text: request.text,
         modelDirectory: directory,
         mode: request.mode,
+        operation: request.operation,
         instructions: request.instructions,
+        targetCode: request.targetCode,
         rules: request.dictationRules
     )
     emit(.success(text))

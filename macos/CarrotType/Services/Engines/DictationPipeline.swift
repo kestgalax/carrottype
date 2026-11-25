@@ -177,18 +177,24 @@ final class DictationPipeline {
     /// Selection transform (ADR-012): custom instructions + explicit MLX mode/package.
     func transform(
         text: String,
-        mode: CleanupMode,
+        mode: String,
         modelDirectory: URL,
-        instructions: String
+        instructions: String?,
+        operation: CleanupOperation,
+        targetCode: String? = nil,
+        specializedModelID: String? = nil
     ) async throws -> String {
-        guard mode.usesMLXHelper else {
+        if specializedModelID == nil, CleanupMode(rawValue: mode)?.usesMLXHelper != true {
             throw CleanupEngineError.modelMissing
         }
         return try await qwenCleanup.cleanup(
             text: text,
             mode: mode,
             modelDirectory: modelDirectory,
-            instructions: instructions
+            instructions: instructions,
+            operation: operation,
+            targetCode: targetCode,
+            specializedModelID: specializedModelID
         )
     }
 

@@ -63,3 +63,51 @@
 * **Ревью и решение о тестировании.** Независимый reviewer по .ai/reviewer.md проверяет diff от названной базы, pins и LICENSE/NOTICE, симметрию каталога/fallback, выбор при одном Hy, старые binding fixtures, негативные JSON-входы, path jail и блокировку смены модели во время операции. Воспроизводит на локальной копии по одному переводу в каждом направлении и регрессию с общей моделью. Фиксирует результаты, замечания и непроверенное оборудование в docs/specs/reviews/. После реализации обновить docs/architecture.md, спецификацию selection-transform, docs/roadmap.md и supply-chain запись. Отдельная пользовательская оценка Debug завершает эксперимент.
 
 На этапе плана проверены исходники приложения, тег и манифест библиотеки, конфигурация и лицензия снапшота, digest загруженных весов и двусторонняя генерация через Python MLX на локальном Metal. Разрешение SPM в проекте, компиляция, работа Swift-токенизатора и EOS, подписанный app, запуск на Sonoma, UI/TCC, регрессия Gemma/Qwen и независимое ревью остаются критериями реализации.
+
+## Результаты реализации (2026-11-25)
+
+Ветка `kestgalax/hy-mt3-translation`, база `5605671`. Узкое дополнение к ADR-012/018, архитектура и supply-chain обновлены до функциональных изменений (коммит документации предшествует коду). Отдельная локальная Debug-сборка; публикации, тега, merge, push и замены стабильного приложения нет.
+
+### Техническая проверка
+
+* `mlx-swift-lm` закреплён `exactVersion: 3.32.3`; SPM разрешил mlx-swift 0.32.3, swift-transformers 1.3.3, swift-jinja 2.4.2 (транзитивно через MLXHuggingFace), swift-syntax 603.0.2. Deployment target остаётся macOS 14.0.
+* Единственная поломка API при обновлении: `Generation` получил case `.rejectedToolCall`; switch в `QwenCleanupCore` дополнен, поведение — ошибка `rejected`.
+* Helper и host собираются arm64 Debug без ошибок; регрессии Gemma/Qwen, перечисленные ниже, проходят.
+* Закреплённый снапшот скачан в изолированный каталог, SHA-256 файла весов совпал с LFS digest. Реальные запросы идут через Swift-helper (embedded), не через Python.
+
+### Реальный Swift smoke и сравнение
+
+Один и тот же заранее зафиксированный синтетический набор, greedy, максимум по бюджету источника, temperature 0. Hy-MT3 — через новый translate-путь v4; Gemma 4 E2B и Qwen3 0.6B — через прежний transform-путь с прежней инструкцией «Переведи на …».
+
+| Вход | Hy-MT3 1.8B | Gemma 4 E2B | Qwen3 0.6B |
+|---|---|---|---|
+| RU→EN: «Встреча начнётся в пятницу в 14:30. Возьмите два пропуска.» | The meeting will start on Friday at 2:30 PM. Please get two tickets. | The meeting will start on Friday at 2:30 PM. Take two passes. | 14:30. Take two breaks. |
+| EN→RU: «The blue folder contains three invoices. Please keep it until Monday.» | Синий папка содержит три счета. Пожалуйста, держите его до понедельника. | Синяя папка содержит три счета. Пожалуйста, держите ее до понедельника. | В содержании этой папки три счета. Пожалуйста, сохраните их до понедельника. |
+| EN→RU: «Ship it on Monday.» | Отправьте в понедельник. | Отправь это в понедельник | Ship it on Monday. |
+| RU→EN: «Не отправляйте отчёт до 15:00 — в нём три ошибки.» | Do not submit the report before 15:00 — there are three errors in it. | Do not send the report before 3 PM - it has three mistakes. | Not send the report until 15:00 — in it there are three errors. |
+| EN→RU: «Anna Petrova will call at 9.» + две строки | Анна Петрова позвонит в 9. / Пожалуйста, не отвечайте. / Заранее спасибо, Марк | Анна Петрова позвонит в 9. / Пожалуйста, не отвечайте. / Спасибо, Марк | Anna Petrova will call at 9. |
+| RU→EN: «Проверьте: 1) счёт, 2) договор, 3) акт.» | Check: 1) invoice, 2) contract, 3) report. | Check: 1) invoice, 2) contract, 3) act. | 1. Count / 2. Agreement / 3. Document |
+
+Факты: направление, многострочность, числа/отрицание и остановка по EOS работают во всех шести пробах Hy; служебных маркеров и пояснений нет. Реальные дефекты Hy воспроизводят Python-эталон и добавляют свои: «пропуска» → «tickets» (смысл), «Синий папка» (согласование), «акт» → «report» (смысл), короткое «it» опущено. Gemma лучше на 4 из 6 (род, «passes», «act»), но переводит 15:00 в «3 PM» и на некоторых входах добавляет точку/теряет её. Qwen3 0.6B для перевода заметно хуже: теряет предложения, оставляет английский без перевода, выдаёт список вместо текста. Вывод для подсказки: Hy быстрее (~2,1–2,6 с против ~5,9–11,8 с у Gemma на этом наборе, включая запуск helper и загрузку) и вдвое меньше, но не превосходит Gemma по качеству; «Рекомендуется для перевода» — продуктовая подсказка для Translate-only пакета, а не заявление о превосходстве.
+
+Параметры: карточка Tencent рекомендует temperature 0.7 / top_p 0.6 / top_k 20 / repetition 1.05. Локальное сравнение на том же наборе с этими параметрами (seed 42) не исправило согласование и «tickets», дало больше вариантов («bill/contract/invoice») и иногда большее время; в сборке оставлен greedy как воспроизводимый режим, это зафиксировано в коде. `max_tokens` ограничен бюджетом `FormattingBudget` (контекст 8192, источник ≤ 16 384 токенов) и дополнительно 4096.
+
+### Продуктовый путь
+
+* Каталог: `cleanup.hy-mt3-1.8b-4bit`, role cleanup, `translateOnly: true`, `recommended: false`, Apache-2.0, 1,02 ГБ, точная ревизия и digest; catalog `version` 13, идентичная запись в JSON и fallback. Отдельная секция «Перевод» в Models: размер, лицензия, загрузка/удаление, подпись «Рекомендуется для перевода»; «Сделать активной» отсутствует.
+* Установка: `HubClient.downloadSnapshot(revision:)`, затем до записи `.ready`/`.hub-revision` проверяются `model_type = hunyuan_v1_dense`, 4-bit affine/group 64, список шардов из индекса, точный размер весов и SHA-256. При перезапуске проверяются ревизия, наличие файлов и размеры шардов без повторного хеширования гигабайта.
+* Привязки: `TransformBinding.specializedModelID` (опционально, отсутствующий ключ = прежнее поведение), привязка сохраняет общий `cleanupMode`; выбор общей модели или Translate → Custom очищает override, Custom сохраняет прежнюю общую модель. `referencedCleanupPackageIDs` учитывает override (Storage Active / delete-unused), удаление пакета снимает только ссылку.
+* Политика: `TransformModelSelection` разделяет явную доступность и fallback; специализированный пакет предлагается только для Translate и только Ready; fallback рассматривает только Ready общие Smart/Gemma. Если установлен только Hy, общая привязка не запускается и объясняет выбор, Hy не подставляется. Сохранённый, но отсутствующий Hy получает прежний общий fallback и объяснение в picker.
+* Helper v4: `operation` (`dictation`/`custom`/`translate`) вместо свободного `purpose`, optional `targetCode`/`specializedModelID`. Hy допускается только для translate, без instructions/rules, с целью из курируемого списка, ровно в каталоге `…/models/cleanup.hy-mt3-1.8b-4bit`, с pinned `.hub-revision` и полным размером весов; dictation/custom/произвольная цель/чужой каталог/выход через symlink отклоняются до загрузки модели.
+* Инференс: шаблон Tencent (английская инструкция с полным названием языка, для `zh-Hans` — китайская), текст после пустой строки, без Qwen thinking, «Текст:», правил диктовки и очистки кавычек/Markdown. Только завершённый stop с непустым результатом попадает в существующую капсулу; длина, отмена, timeout 120 с, tool-call и пустой результат — видимая ошибка без частичного перевода. Исходное выделение не меняется.
+* Совместимость: `CleanupMode` не расширялся; диктовка, Smart, Custom, глобальный выбор и авто-загрузка не изменены; старые binding fixtures декодируются и ведут себя как раньше.
+
+### Проверки
+
+Выполнено: Debug arm64 build (helper + host), `verify-session-lifecycle.sh`, `verify-dictation-reliability.sh`, `verify-setup-formatting.sh`, `verify-typing-speed-test.sh`, `verify-formatting-rules.sh`, `verify-launch-at-login.sh`, `verify-smart-mic-priority.sh`, `verify-ultra-models.sh`, `verify-app-updates.sh`, `verify-release-notes.sh`, `verify-model-catalog-streaming.py`, `verify-brand.py`, `verify-formatting-app.py`, новый `verify-hy-translation-app.py` (каталог, старые fixtures, store/remap, политика выбора, readiness/размер/digest, негативные v4-запросы, реальные RU→EN/EN→RU через вложенный helper). Реальные Gemma/Qwen: шесть Translate-проб выше; диктовка/Custom на реальных весах в этой сессии не перепроверялись (см. остатки).
+
+Не проверено и остаётся для отдельных тестового и ревью-воркеров: реальный запуск на macOS 14 arm64; UI/TCC и горячая клавиша на выделении в TextEdit; загрузка/отмена/удаление через настоящий UI с реальным TCC; холодная задержка с холодным page cache и пиковая память; поведение при исчерпании лимита/отмене в капсуле; реальные Custom и диктовка на Gemma/Qwen после обновления MLX; VoiceOver/локализация; независимое ревью diff, pins, LICENSE/NOTICE и path jail.
+
+### Debug-сборка
+
+Путь и способ безопасного запуска указываются в отчёте воркера и в `dist/.builds.noindex/Hy-MT3-Debug/`. У обычной сборки тот же bundle ID, UserDefaults, горячие клавиши и корень Application Support: запускать только в отдельной тестовой учётной записи macOS или после согласованного бэкапа. Debug не заменяет установленное приложение и не меняет его настройки при простом копировании; загрузка модели в тестовом профиле создаёт отдельный каталог только в этом профиле.

@@ -10,9 +10,61 @@ struct ModelsSettingsPane: View {
         Form {
             sttSection
             cleanupSection
+            if !models.translateOnlyPackages.isEmpty {
+                translationSection
+            }
         }
         .formStyle(.grouped)
         .scrollIndicators(.never)
+    }
+
+    /// Optional Translate-only packages (ADR-012 amendment). Never a dictation/formatting mode:
+    /// there is no “Make active”; the user assigns it explicitly to a Translate binding.
+    private var translationSection: some View {
+        Section {
+            ForEach(models.translateOnlyPackages) { package in
+                translationPackageRow(package)
+                    .id("\(package.id)-\(progressTick(for: package.id))")
+            }
+        } header: {
+            Text(L10n.t("translate.section", locale: locale))
+        } footer: {
+            Text(L10n.t("translate.footer", locale: locale))
+        }
+    }
+
+    @ViewBuilder
+    private func translationPackageRow(_ package: CatalogPackage) -> some View {
+        let status = models.status(for: package.id)
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent(package.displayName) {
+                Text(SettingsPackageStatusControls.statusLabel(status, locale: locale))
+                    .foregroundStyle(.secondary)
+            }
+            Text("\(package.approximateSizeLabel) · \(package.license)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(package.localizedBlurb(locale: locale))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Label(L10n.t("transform.model_recommended_translate", locale: locale), systemImage: "star")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if status.isReady {
+                HStack {
+                    DeleteModelPackageButton(appState: appState, packageID: package.id, locale: locale)
+                }
+            } else {
+                SettingsPackageStatusControls(
+                    appState: appState,
+                    models: models,
+                    id: package.id,
+                    locale: locale,
+                    prominentDownload: false
+                )
+            }
+        }
     }
 
     private var sttSection: some View {
