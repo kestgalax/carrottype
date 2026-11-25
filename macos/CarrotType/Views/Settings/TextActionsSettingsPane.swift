@@ -89,7 +89,8 @@ private struct TransformBindingEditor: View {
                     Text(appState.transformChoiceTitle(current.modelChoice, locale: locale))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if appState.resolveTransformModel(for: current).effective == nil {
+                if appState.resolveTransformModel(for: current).effective == nil
+                    || appState.resolveTransformModel(for: current).didFallback {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
                 }
             }
