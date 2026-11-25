@@ -84,9 +84,10 @@ struct SetupAndFormattingChecks {
         print("PASS delivery: trial skips caret/clipboard/stats closure; normal output delivered exactly once")
 
         func resolve(_ requested: TransformModelChoice, _ ready: [CleanupMode],
-                     kind: TransformKind = .translate) -> TransformModelChoice? {
+                     kind: TransformKind = .translate,
+                     companion: CleanupMode = .smart) -> TransformModelChoice? {
             TransformModelSelection.resolve(kind: kind, requested: requested,
-                readyGeneral: ready, readySpecialized: []).effective
+                companion: companion, readyGeneral: ready, readySpecialized: []).effective
         }
         precondition(resolve(.general(.smartPlus), [.smart, .smartPlus]) == .general(.smartPlus))
         precondition(resolve(.general(.gemma), [.smart, .smartPlus]) == .general(.smart))

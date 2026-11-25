@@ -26,6 +26,9 @@ parser.add_argument('--models-root', type=Path,
                     help='Optional sandboxed …/carrottype/models containing cleanup.hy-mt3-1.8b-4bit. '
                          'Without it, catalog/persistence/policy checks still run; snapshot and helper checks are skipped.')
 parser.add_argument('--real', action='store_true', help='Also run real RU→EN / EN→RU through the helper')
+parser.add_argument('--download-e2e', action='store_true',
+                    help='Opt-in network test: cancel mid-download, retry/resume, delete. '
+                         'Uses a fresh isolated home and Hub cache.')
 args = parser.parse_args()
 
 root = Path(__file__).resolve().parents[1]
@@ -71,7 +74,11 @@ with tempfile.TemporaryDirectory(prefix='carrottype-hy-mt3-app-') as directory:
         '-o', str(app / 'Contents/MacOS/CarrotType')], check=True, cwd=root / 'macos')
     subprocess.run([str(root / 'macos/scripts/sign-app.sh'), str(app), '-'], check=True)
     environment = dict(os.environ)
-    if args.models_root is not None:
+    if args.download_e2e:
+        home = Path(directory) / 'download-home'
+        (home / 'Library').mkdir(parents=True, exist_ok=True)
+        environment['HY_MT3_DOWNLOAD_E2E'] = '1'
+    elif args.models_root is not None:
         models_root = args.models_root.resolve()
         # The helper's path jail and UserDefaults must share this isolated home; never the real one.
         home = models_root

@@ -24,8 +24,10 @@ enum QwenCleanupPackage {
 
         // Run Hub I/O off the caller's actor (ModelManager is @MainActor). FluidAudio/Parakeet
         // already yields off-main; without this, Hub work on MainActor starves the UI.
+        // Forward cancellation to the detached task: otherwise “Cancel” only hides the status while
+        // the transfer completes and writes Ready markers behind the UI’s back.
         let pinnedRevision = revision
-        _ = try await Task.detached {
+        let downloadTask = Task.detached {
             try await HubClient.default.downloadSnapshot(
                 of: id,
                 to: directory,
@@ -35,7 +37,24 @@ enum QwenCleanupPackage {
                     onProgress?(Self.fraction(from: progress))
                 }
             )
-        }.value
+        }
+        do {
+            _ = try await withTaskCancellationHandler {
+                try await downloadTask.value
+            } onCancel: {
+                downloadTask.cancel()
+            }
+        } catch {
+            // URLSession/Xet surfaces cancellation as NSURLError -999; normalize it so the host’s
+            // cancel path reports “not downloaded” instead of a generic failure.
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
+            }
+            throw error
+        }
+        // Never publish readiness for a cancelled run; a partial snapshot stays unresumed until the
+        // next explicit Retry, which the Hub client resumes from its incomplete blob.
+        try Task.checkCancellation()
 
         onProgress?(1)
         try installValidation?(directory)
@@ -76,6 +95,7 @@ enum QwenCleanupPackage {
 
     enum TranslationPackageError: Error, LocalizedError {
         case missingFile(String)
+        case unsafeFile(String)
         case unexpectedConfig
         case unexpectedQuantization
         case shardMismatch(String)
@@ -85,6 +105,7 @@ enum QwenCleanupPackage {
         var errorDescription: String? {
             switch self {
             case .missingFile(let name): return "Translator package is missing \(name)."
+            case .unsafeFile(let name): return "Translator file \(name) is a symlink or escapes the package."
             case .unexpectedConfig: return "Translator package config is not the pinned model."
             case .unexpectedQuantization: return "Translator package is not 4-bit affine/group 64."
             case .shardMismatch(let name): return "Translator package shard \(name) is incomplete."
@@ -130,6 +151,9 @@ enum QwenCleanupPackage {
         for name in HyTranslationModel.requiredFileNames {
             let url = directory.appendingPathComponent(name)
             guard fm.fileExists(atPath: url.path) else { throw TranslationPackageError.missingFile(name) }
+            guard ModelPackageFilePolicy.isRegularFileInsidePackage(url, packageDirectory: directory) else {
+                throw TranslationPackageError.unsafeFile(name)
+            }
         }
 
         let configURL = directory.appendingPathComponent("config.json")
@@ -142,7 +166,8 @@ enum QwenCleanupPackage {
         let quantization = (config["quantization"] as? [String: Any])
             ?? (config["quantization_config"] as? [String: Any])
         guard quantization?["bits"] as? Int == 4,
-              quantization?["group_size"] as? Int == 64
+              quantization?["group_size"] as? Int == 64,
+              quantization?["mode"] as? String == "affine"
         else { throw TranslationPackageError.unexpectedQuantization }
 
         let indexURL = directory.appendingPathComponent("model.safetensors.index.json")
@@ -156,7 +181,8 @@ enum QwenCleanupPackage {
         var total: Int64 = 0
         for shard in shards {
             let url = directory.appendingPathComponent(shard)
-            guard let attributes = try? fm.attributesOfItem(atPath: url.path),
+            guard ModelPackageFilePolicy.isRegularFileInsidePackage(url, packageDirectory: directory),
+                  let attributes = try? fm.attributesOfItem(atPath: url.path),
                   let size = (attributes[.size] as? NSNumber)?.int64Value,
                   size > 0
             else { throw TranslationPackageError.shardMismatch(shard) }
@@ -178,7 +204,8 @@ enum QwenCleanupPackage {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func fraction(from progress: Progress) -> Double {        let raw = progress.fractionCompleted
+    private static func fraction(from progress: Progress) -> Double {
+        let raw = progress.fractionCompleted
         if raw.isFinite, raw > 0 {
             return min(max(raw, 0), 1)
         }

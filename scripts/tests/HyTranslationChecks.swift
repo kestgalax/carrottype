@@ -30,6 +30,9 @@ struct HyTranslationChecks {
         checkSelectionPolicy()
         try checkReadiness(fixture: fixture, output: output)
         try checkHelperContract()
+        if ProcessInfo.processInfo.environment["HY_MT3_DOWNLOAD_E2E"] == "1" {
+            try await checkDownloadCancelRetry(fixture: fixture)
+        }
         if ProcessInfo.processInfo.environment["HY_MT3_REAL"] == "1" {
             try await checkRealPipeline()
         }
@@ -139,30 +142,60 @@ struct HyTranslationChecks {
 
         // Only Hy is Ready: a general/dictation-model binding must NOT silently pick Hy.
         var resolution = TransformModelSelection.resolve(
-            kind: .translate, requested: .general(.smart),
+            kind: .translate, requested: .general(.smart), companion: .smart,
             readyGeneral: [], readySpecialized: [hy]
         )
         expect(resolution.effective == nil, "general request never falls back to Hy")
 
         // Explicit Hy runs when ready.
         resolution = TransformModelSelection.resolve(
-            kind: .translate, requested: .specialized(hy),
+            kind: .translate, requested: .specialized(hy), companion: .gemma,
             readyGeneral: [.gemma], readySpecialized: [hy]
         )
         expect(resolution.effective == .specialized(hy), "explicit Hy runs")
         expect(!resolution.didFallback, "explicit Hy is not a fallback")
 
-        // Missing Hy falls back only to Ready general modes, never another specialized package.
+        // M1: missing Hy prefers the saved companion (Gemma) even when Smart is also Ready.
         resolution = TransformModelSelection.resolve(
-            kind: .translate, requested: .specialized(hy),
-            readyGeneral: [.gemma], readySpecialized: []
+            kind: .translate, requested: .specialized(hy), companion: .gemma,
+            readyGeneral: [.smart, .gemma], readySpecialized: []
         )
-        expect(resolution.effective == .general(.gemma), "missing Hy falls back to a general mode")
+        expect(resolution.effective == .general(.gemma), "missing Hy prefers the saved companion Gemma")
         expect(resolution.didFallback, "missing Hy is reported as fallback")
+        expect(!TransformModelSelection.shouldAdoptGeneralFallback(
+            requested: .specialized(hy), effective: .general(.gemma), currentCompanion: .gemma
+        ), "specialized fallback never rewrites the companion")
+
+        // M1: companion not Ready → the previous general order (Smart) still applies, no rewrite.
+        resolution = TransformModelSelection.resolve(
+            kind: .translate, requested: .specialized(hy), companion: .gemma,
+            readyGeneral: [.smart], readySpecialized: []
+        )
+        expect(resolution.effective == .general(.smart), "missing Hy + missing companion uses Smart")
+        expect(!TransformModelSelection.shouldAdoptGeneralFallback(
+            requested: .specialized(hy), effective: .general(.smart), currentCompanion: .gemma
+        ), "temporary fallback keeps Gemma as the saved companion")
+
+        // Hy restored: the saved override wins again, with no companion rewrite.
+        resolution = TransformModelSelection.resolve(
+            kind: .translate, requested: .specialized(hy), companion: .gemma,
+            readyGeneral: [.smart, .gemma], readySpecialized: [hy]
+        )
+        expect(resolution.effective == .specialized(hy), "restored Hy is used again")
+
+        // A general request that is missing still adopts a Ready general fallback as before.
+        resolution = TransformModelSelection.resolve(
+            kind: .translate, requested: .general(.gemma), companion: .gemma,
+            readyGeneral: [.smart], readySpecialized: [hy]
+        )
+        expect(resolution.effective == .general(.smart), "general request falls back to a general mode")
+        expect(TransformModelSelection.shouldAdoptGeneralFallback(
+            requested: .general(.gemma), effective: .general(.smart), currentCompanion: .gemma
+        ), "general request persists its new general mode")
 
         // Custom never resolves to Hy, even if requested.
         resolution = TransformModelSelection.resolve(
-            kind: .custom, requested: .specialized(hy),
+            kind: .custom, requested: .specialized(hy), companion: .smart,
             readyGeneral: [], readySpecialized: [hy]
         )
         expect(resolution.effective == nil, "Custom never uses Hy")
@@ -206,12 +239,8 @@ struct HyTranslationChecks {
         let checked = checkedRoot.appendingPathComponent(HyTranslationModel.packageID, isDirectory: true)
         try? FileManager.default.removeItem(at: checkedRoot)
         try FileManager.default.createDirectory(at: checked, withIntermediateDirectories: true)
-        for name in ["config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja",
-                     "model.safetensors.index.json"] {
-            try FileManager.default.copyItem(
-                at: source.appendingPathComponent(name),
-                to: checked.appendingPathComponent(name)
-            )
+        for name in HyTranslationModel.requiredFileNames where name != HyTranslationModel.weightFileName {
+            try copyIfPresent(source, checked, name)
         }
         try FileManager.default.linkItem(
             at: source.appendingPathComponent(HyTranslationModel.weightFileName),
@@ -228,6 +257,7 @@ struct HyTranslationChecks {
         expect(QwenCleanupPackage.isTranslationPackageReady(at: checked, expectedRevision: HyTranslationModel.revision,
                                                           expectedWeightBytes: HyTranslationModel.weightByteCount),
                "complete pinned snapshot is Ready")
+        try checkPinnedTokens(at: checked)
 
         let manager = ModelManager(
             catalog: BundledModelCatalog.load(from: Bundle.main),
@@ -252,12 +282,8 @@ struct HyTranslationChecks {
         let broken = brokenRoot.appendingPathComponent(HyTranslationModel.packageID, isDirectory: true)
         try? FileManager.default.removeItem(at: brokenRoot)
         try FileManager.default.createDirectory(at: broken, withIntermediateDirectories: true)
-        for name in ["config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja",
-                     "model.safetensors.index.json"] {
-            try FileManager.default.copyItem(
-                at: source.appendingPathComponent(name),
-                to: broken.appendingPathComponent(name)
-            )
+        for name in HyTranslationModel.requiredFileNames where name != HyTranslationModel.weightFileName {
+            try copyIfPresent(source, broken, name)
         }
         try Data(repeating: 0, count: 32).write(to: broken.appendingPathComponent(HyTranslationModel.weightFileName))
         try Data().write(to: ModelPackageLayout.readyMarker(in: broken))
@@ -279,6 +305,141 @@ struct HyTranslationChecks {
         let brokenManager = ModelManager(catalog: BundledModelCatalog.load(from: Bundle.main), modelsRoot: brokenRoot)
         expect(!brokenManager.isTranslatePackageReady(packageID: HyTranslationModel.packageID),
                "ModelManager refuses a partial translator")
+
+        // A file symlink inside the package that escapes the directory must not be accepted, even
+        // when its size matches (same-size shard swap after Ready).
+        let symlinkRoot = fixture.appendingPathComponent("models-symlink", isDirectory: true)
+        let symlinked = symlinkRoot.appendingPathComponent(HyTranslationModel.packageID, isDirectory: true)
+        try? FileManager.default.removeItem(at: symlinkRoot)
+        try FileManager.default.createDirectory(at: symlinked, withIntermediateDirectories: true)
+        for name in HyTranslationModel.requiredFileNames where name != HyTranslationModel.weightFileName {
+            try copyIfPresent(source, symlinked, name)
+        }
+        try FileManager.default.createSymbolicLink(
+            at: symlinked.appendingPathComponent(HyTranslationModel.weightFileName),
+            withDestinationURL: source.appendingPathComponent(HyTranslationModel.weightFileName)
+        )
+        try Data().write(to: ModelPackageLayout.readyMarker(in: symlinked))
+        try Data(HyTranslationModel.revision.utf8).write(to: ModelPackageLayout.hubRevisionMarker(in: symlinked))
+        expect(!ModelPackageFilePolicy.isRegularFileInsidePackage(
+            symlinked.appendingPathComponent(HyTranslationModel.weightFileName),
+            packageDirectory: symlinked), "an escaping file symlink is rejected")
+        expect(ModelPackageFilePolicy.isRegularFileInsidePackage(
+            checked.appendingPathComponent(HyTranslationModel.weightFileName),
+            packageDirectory: checked), "a hard link to a regular file inside the package is allowed")
+        var symlinkRejected = false
+        do {
+            try QwenCleanupPackage.validateTranslationPackage(
+                at: symlinked,
+                expectedWeightBytes: HyTranslationModel.weightByteCount,
+                expectedSHA256: HyTranslationModel.weightSHA256
+            )
+        } catch QwenCleanupPackage.TranslationPackageError.unsafeFile,
+                QwenCleanupPackage.TranslationPackageError.shardMismatch {
+            symlinkRejected = true
+        }
+        expect(symlinkRejected, "install validation rejects the escaping weight symlink")
+        expect(!QwenCleanupPackage.isTranslationPackageReady(
+            at: symlinked, expectedRevision: HyTranslationModel.revision,
+            expectedWeightBytes: HyTranslationModel.weightByteCount), "escaped symlink package is not Ready")
+    }
+
+    /// Offline pin of the special-token IDs and chat markers used by the greedy translate path.
+    static func checkPinnedTokens(at directory: URL) throws {
+        let config = try JSONSerialization.jsonObject(
+            with: Data(contentsOf: directory.appendingPathComponent("config.json"))) as? [String: Any]
+        expect(config?["bos_token_id"] as? Int == 120000, "BOS token id")
+        expect(config?["eos_token_id"] as? Int == 120020, "EOS token id")
+        expect(config?["pad_token_id"] as? Int == 120002, "pad token id")
+
+        let tokenizer = try JSONSerialization.jsonObject(
+            with: Data(contentsOf: directory.appendingPathComponent("tokenizer.json"))) as? [String: Any]
+        let added = tokenizer?["added_tokens"] as? [[String: Any]] ?? []
+        var contents: [Int: String] = [:]
+        for token in added {
+            if let id = token["id"] as? Int, let content = token["content"] as? String {
+                contents[id] = content
+            }
+        }
+        expect(contents[120000] == "<｜hy_begin▁of▁sentence｜>", "BOS marker content")
+        expect(contents[120020] == "<｜hy_place▁holder▁no▁2｜>", "EOS marker content")
+        expect(contents[120002] == "<｜hy_▁pad▁｜>", "pad marker content")
+
+        let template = try String(contentsOf: directory.appendingPathComponent("chat_template.jinja"),
+                                  encoding: .utf8)
+        expect(template.contains("<｜hy_User｜>"), "user marker in chat template")
+        expect(template.contains("<｜hy_Assistant｜>"), "assistant completion marker in chat template")
+    }
+
+    static func copyIfPresent(_ source: URL, _ destination: URL, _ name: String) throws {
+        let from = source.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: from.path) else {
+            expect(false, "pinned snapshot is missing \(name)")
+            return
+        }
+        try FileManager.default.copyItem(at: from, to: destination.appendingPathComponent(name))
+    }
+
+    // MARK: - Real download cancel / retry / delete (opt-in, network)
+
+    /// Exercises the actual `ModelManager` → Hub loader path: cancel mid-transfer, verify the public
+    /// status is “not downloaded” (not a failure) and no readiness marker appears, retry (resume) to
+    /// Ready, then delete the package. Run only with a fresh `CFFIXED_USER_HOME` so the cache is empty.
+    @MainActor
+    static func checkDownloadCancelRetry(fixture: URL) async throws {
+        let root = fixture.appendingPathComponent("download-e2e", isDirectory: true)
+        try? FileManager.default.removeItem(at: root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let packageID = HyTranslationModel.packageID
+        let manager = ModelManager(catalog: BundledModelCatalog.load(from: Bundle.main), modelsRoot: root)
+        func ready() -> Bool {
+            let directory = root.appendingPathComponent(packageID, isDirectory: true)
+            return QwenCleanupPackage.isTranslationPackageReady(
+                at: directory, expectedRevision: HyTranslationModel.revision,
+                expectedWeightBytes: HyTranslationModel.weightByteCount)
+        }
+
+        manager.download(packageID)
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        manager.cancelDownload(packageID)
+        // Give a late cancellation error time to surface before asserting the user-visible status.
+        try await Task.sleep(nanoseconds: 8_000_000_000)
+        let statusAfterCancel = manager.status(for: packageID)
+        let readyAfterCancel = ready()
+        expect(!readyAfterCancel, "cancel never publishes a Ready translator")
+        expect(statusAfterCancel == .notDownloaded,
+               "cancel reports not-downloaded, got \(statusAfterCancel)")
+        let bytesAfterCancel = directorySize(root.appendingPathComponent(packageID, isDirectory: true))
+        print("DOWNLOAD_E2E cancel status=not-downloaded bytes=\(bytesAfterCancel) ready=false")
+
+        // Retry through the same UI path: the Hub client resumes from its incomplete blob.
+        manager.download(packageID)
+        let deadline = Date().addingTimeInterval(600)
+        while manager.status(for: packageID) != .ready, Date() < deadline {
+            if case .failed(let message) = manager.status(for: packageID) {
+                expect(false, "retry failed: \(message)")
+            }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        expect(manager.status(for: packageID) == .ready && ready(), "retry reaches Ready")
+
+        // Delete semantics used by Models → Delete / delete-unused.
+        manager.remove(packageID: packageID)
+        let directory = root.appendingPathComponent(packageID, isDirectory: true)
+        expect(!FileManager.default.fileExists(atPath: directory.path) && !ready(),
+               "delete removes the installed translator")
+        print("DOWNLOAD_E2E retry=ok delete=ok")
+    }
+
+    static func directorySize(_ url: URL) -> Int64 {
+        guard let enumerator = FileManager.default.enumerator(
+            at: url, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) else { return 0 }
+        var total: Int64 = 0
+        for case let file as URL in enumerator {
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            total += Int64(size)
+        }
+        return total
     }
 
     // MARK: - Helper v4 contract

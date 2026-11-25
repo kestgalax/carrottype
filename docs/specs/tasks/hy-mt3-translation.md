@@ -106,6 +106,20 @@
 
 Выполнено: Debug arm64 build (helper + host), `verify-session-lifecycle.sh`, `verify-dictation-reliability.sh`, `verify-setup-formatting.sh`, `verify-typing-speed-test.sh`, `verify-formatting-rules.sh`, `verify-launch-at-login.sh`, `verify-smart-mic-priority.sh`, `verify-ultra-models.sh`, `verify-app-updates.sh`, `verify-release-notes.sh`, `verify-model-catalog-streaming.py`, `verify-brand.py`, `verify-formatting-app.py`, новый `verify-hy-translation-app.py` (каталог, старые fixtures, store/remap, политика выбора, readiness/размер/digest, негативные v4-запросы, реальные RU→EN/EN→RU через вложенный helper). Реальные Gemma/Qwen: шесть Translate-проб выше; диктовка/Custom на реальных весах в этой сессии не перепроверялись (см. остатки).
 
+### Ревью R2 (2026-11-25)
+
+Независимое ревью `5605671..33e2eb6` вернуло Request Changes. Исправлено в R2:
+
+* **M1.** `TransformModelSelection.resolve` принимает сохранённый companion. При недоступной явно выбранной Hy эффективной моделью становится companion (например, Gemma), если он Ready, иначе прежний порядок Smart/Gemma. `shouldAdoptGeneralFallback` разрешает перезапись `cleanupMode` только когда запрошенный выбор был общей моделью; при сохранённом `specializedModelID` временный fallback не меняет ни override, ни companion. Покрыто случаями ready Gemma + ready Smart, companion не Ready и восстановление Hy.
+* **L1.** `LICENSE.txt` и `NOTICE` входят в обязательные файлы установки и перезапуска.
+* **L2.** Проверяется `quantization.mode == "affine"` вместе с 4-bit/group 64.
+* **L3.** Отмена теперь пробрасывается в задачу загрузчика и нормализуется в `CancellationError`: Cancel даёт статус «не загружено», не публикует Ready и не оставляет ложную ошибку; неполный снапшот возобновляется явным Retry, Delete удаляет только каталог пакета. Реальная проверка (`--download-e2e`, изолированный пустой Hub-кэш): отмена после 3 с → `not-downloaded`, 9,6 МБ частичных файлов, без Ready; повторная загрузка → Ready; удаление → каталога нет.
+* **L4.** Офлайн-проверка пина: `bos_token_id 120000`, `eos_token_id 120020`, `pad_token_id 120002`, содержимое спецтокенов в `tokenizer.json` и маркеры `<｜hy_User｜>`/`<｜hy_Assistant｜>` в шаблоне.
+* **Symlink.** Обязательные файлы и шарды должны быть обычными файлами, резолвящимися внутри каталога пакета; файловая symlink-подмена отклоняется установкой и readiness (тест с symlink весов вне каталога). Каталог-уровневый path jail сохранён.
+* **M2.** Подсказка «Рекомендуется для перевода» оставлена: пользователь явно её запросил; это ролевая подсказка, не заявление о превосходстве над Gemma. Известные дефекты RU↔EN остаются в отчёте и не скрываются.
+
+Остаётся: реальный запуск на macOS 14 arm64, интерактивные UI/TCC/горячая клавиша/капсула, реальная скачанная модель в UI-профиле, холодная задержка/пиковая память, VoiceOver, независимое ревью R2.
+
 Не проверено и остаётся для отдельных тестового и ревью-воркеров: реальный запуск на macOS 14 arm64; UI/TCC и горячая клавиша на выделении в TextEdit; загрузка/отмена/удаление через настоящий UI с реальным TCC; холодная задержка с холодным page cache и пиковая память; поведение при исчерпании лимита/отмене в капсуле; реальные Custom и диктовка на Gemma/Qwen после обновления MLX; VoiceOver/локализация; независимое ревью diff, pins, LICENSE/NOTICE и path jail.
 
 ### Debug-сборка

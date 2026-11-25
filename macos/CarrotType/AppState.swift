@@ -735,6 +735,7 @@ final class AppState: ObservableObject {
         TransformModelSelection.resolve(
             kind: binding.kind,
             requested: binding.modelChoice,
+            companion: binding.cleanupMode,
             readyGeneral: transformModes(for: binding.cleanupMode),
             readySpecialized: readyTranslateSpecializedIDs
         )
@@ -943,6 +944,7 @@ final class AppState: ObservableObject {
         guard let mode = TransformModelSelection.resolve(
             kind: binding.kind,
             requested: binding.modelChoice,
+            companion: binding.cleanupMode,
             readyGeneral: transformModes(for: binding.cleanupMode),
             readySpecialized: readyTranslateSpecializedIDs
         ).effective else {
@@ -952,9 +954,14 @@ final class AppState: ObservableObject {
             return
         }
 
-        // Persist a general fallback as before. An explicit Translate-only choice is never rewritten:
-        // it stays saved and the picker explains the substitution.
-        if let general = mode.generalMode, general != binding.cleanupMode {
+        // Persist a general fallback as before, but only when the saved choice itself was general.
+        // An explicit Translate-only choice is never rewritten: neither override nor companion
+        // changes on a temporary fallback (review M1).
+        if TransformModelSelection.shouldAdoptGeneralFallback(
+            requested: binding.modelChoice,
+            effective: mode,
+            currentCompanion: binding.cleanupMode
+        ), let general = mode.generalMode {
             var fixed = binding
             fixed.cleanupMode = general
             updateTransformBinding(fixed)

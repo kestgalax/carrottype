@@ -18,6 +18,10 @@ Verification: helper + host arm64 Debug build, all production regression scripts
 
 Open: macOS 14 arm64 run, interactive UI/TCC/hotkey/capsule, real download/cancel/delete, cold-cache latency and peak memory, real dictation/Custom on Gemma/Qwen, independent review. The macOS 14 runtime check and user quality acceptance stay open. [ADR-012 amendment](decisions/ADR-012-selection-transform.md), [task spec](specs/tasks/hy-mt3-translation.md).
 
+### R2 review fixes (2026-11-25)
+
+Independent review returned Request Changes. A separate fix commit keeps the explicit Hy choice's saved companion (Gemma-first fallback), never rewrites `cleanupMode`/override on a temporary fallback, requires `LICENSE.txt`/`NOTICE`, asserts affine quantization, rejects escaping file symlinks, pins BOS/EOS/pad IDs and template markers, and makes Cancel a real forwarded cancellation with resumable Retry and package-only Delete. Real Hub cancel → not-downloaded (no Ready) → retry Ready → delete passed against a fresh cache. The “Рекомендуется для перевода” wording stays per the maintainer's explicit request. New signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R2/CarrotType.app`; the first `Hy-MT3-Debug` artifact is left untouched for the parallel test.
+
 ## Motion OS removed (2026-11-17)
 
 Motion OS dogfood (`motion/`, `motion.config.json`, `scripts/run-motion.mjs`, `ops/release-motion.md`, `ops/motion-tooling.md`, `.agents/skills/carrottype-release-motion/`) is removed from this repository. Release assets stay DMG / signed ZIP / `appcast.xml` only. Historical release notes that mention a waived 0.12.0 demo remain factual; do not restore the consumer without a new maintainer decision.

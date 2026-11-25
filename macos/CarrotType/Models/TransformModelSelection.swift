@@ -71,6 +71,7 @@ enum TransformModelSelection {
     static func resolve(
         kind: TransformKind,
         requested: TransformModelChoice,
+        companion: CleanupMode,
         readyGeneral: [CleanupMode],
         readySpecialized: [String]
     ) -> Resolution {
@@ -83,13 +84,30 @@ enum TransformModelSelection {
             return Resolution(requested: requested, effective: requested)
         }
 
-        // Missing model: keep the previous behavior among general modes only. Never pick a
-        // specialized package here, even when it is the only Ready package.
-        let fallback = requested.generalMode.flatMap { usableGeneral.contains($0) ? $0 : nil }
-            ?? usableGeneral.first
+        // Missing model: keep the previous behavior among general modes only. A missing explicit
+        // Translate-only choice prefers the binding's saved companion mode (the general model the
+        // user had before choosing Hy), then the usual Smart/Gemma order. Never pick a specialized
+        // package here, even when it is the only Ready package.
+        var fallbackOrder = usableGeneral
+        if usableGeneral.contains(companion) {
+            fallbackOrder.removeAll { $0 == companion }
+            fallbackOrder.insert(companion, at: 0)
+        }
         return Resolution(
             requested: requested,
-            effective: fallback.map { TransformModelChoice.general($0) }
+            effective: fallbackOrder.first.map { TransformModelChoice.general($0) }
         )
+    }
+
+    /// A fallback may rewrite the saved companion only when the user's requested choice was itself a
+    /// general mode. While an explicit Translate-only choice remains saved, a temporary fallback must
+    /// leave both `cleanupMode` and `specializedModelID` untouched (review M1).
+    static func shouldAdoptGeneralFallback(
+        requested: TransformModelChoice,
+        effective: TransformModelChoice,
+        currentCompanion: CleanupMode
+    ) -> Bool {
+        guard let general = effective.generalMode else { return false }
+        return requested.generalMode != nil && general != currentCompanion
     }
 }

@@ -50,14 +50,17 @@ func isPinnedTranslationDirectory(_ candidate: URL) -> Bool {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     else { return false }
     guard actual.caseInsensitiveCompare(HyTranslationModel.revision) == .orderedSame else { return false }
-    // No hashing at request time, but a truncated shard must never reach the loader.
+    // No hashing at request time, but a truncated shard or an escaping file symlink must never
+    // reach the loader (ADR-015 file-level confinement).
     let weight = candidate.appendingPathComponent(HyTranslationModel.weightFileName)
     guard let attributes = try? FileManager.default.attributesOfItem(atPath: weight.path),
           let size = (attributes[.size] as? NSNumber)?.int64Value,
           size == HyTranslationModel.weightByteCount
     else { return false }
     for name in HyTranslationModel.requiredFileNames {
-        if !FileManager.default.fileExists(atPath: candidate.appendingPathComponent(name).path) {
+        let url = candidate.appendingPathComponent(name)
+        if !FileManager.default.fileExists(atPath: url.path) { return false }
+        if !ModelPackageFilePolicy.isRegularFileInsidePackage(url, packageDirectory: candidate) {
             return false
         }
     }

@@ -19,6 +19,20 @@ Greedy is used; Tencent's sampling did not improve the fixed set. Signing: local
 publication. Open: macOS 14 runtime, interactive UI/TCC/hotkey/capsule, real download/delete, cold
 latency/peak memory, independent review and user quality acceptance. [Spec](docs/specs/tasks/hy-mt3-translation.md).
 
+## Hy-MT3 review R2 — 2026-11-25
+
+Independent review of `5605671..33e2eb6` requested changes. Fixed in a separate commit: a missing
+explicit Hy choice now resolves to the binding's saved companion general mode (Gemma) before the
+Smart/Gemma order, and a temporary fallback never rewrites `cleanupMode` while
+`specializedModelID` stays saved. Hardened the pinned package: `LICENSE.txt`/`NOTICE` required,
+affine quantization asserted, file symlinks/escapes rejected, BOS 120000/EOS 120020/pad 120002 and
+template markers pinned offline. Cancel now forwards to the Hub task and normalizes the Xet
+`-999` cancellation, so the UI reports not-downloaded without a Ready marker; a fresh-cache real run
+cancelled after 3 s (9.6 MB partial), retried to Ready and deleted cleanly. The “Рекомендуется для
+перевода” hint is deliberately retained (explicit user request; role hint, not a quality claim).
+Signed Debug in a new directory `dist/.builds.noindex/Hy-MT3-Debug-R2/`; the first Debug stays
+untouched for parallel testing. No publication/push.
+
 ## Motion OS consumer removed — 2026-11-17
 
 Maintainer asked to drop Motion OS from the CarrotType repo after 0.12.0 shipped without a demo

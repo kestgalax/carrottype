@@ -26,7 +26,7 @@ enum HyTranslationModel {
     static let revisionMarkerName = ".hub-revision"
     static let requiredFileNames = [
         "config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja",
-        "model.safetensors.index.json", weightFileName,
+        "model.safetensors.index.json", "LICENSE.txt", "NOTICE", weightFileName,
     ]
 
     /// Curated codes already offered by the transform pair pickers (ADR-012).
@@ -58,8 +58,25 @@ enum HyTranslationModel {
     }
 }
 
-struct CleanupHelperRequest: Codable, Sendable {
-    var v: Int
+/// File-level confinement for the pinned Translate-only package (ADR-015 path jail).
+/// Directory confinement alone is not enough: a same-size file symlink inside the package could
+/// point at a shard outside the models root. Required files must be regular files that resolve
+/// inside the package directory.
+enum ModelPackageFilePolicy {
+    static func isRegularFileInsidePackage(_ url: URL, packageDirectory: URL) -> Bool {
+        let fm = FileManager.default
+        guard let attributes = try? fm.attributesOfItem(atPath: url.path),
+              let type = attributes[.type] as? FileAttributeType,
+              type == .typeRegular
+        else { return false }
+        let root = packageDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        return resolved.hasPrefix(prefix)
+    }
+}
+
+struct CleanupHelperRequest: Codable, Sendable {    var v: Int
     var text: String
     /// General modes `smart`, `smartPlus`, `gemma`, or the Translate-only package ID.
     var mode: String

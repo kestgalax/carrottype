@@ -68,3 +68,12 @@ Decision, bounded to this experiment:
 7. **Test build only.** The deliverable is a local signed Debug build. No public release, tag, merge, push, appcast, stable-app replacement or user preference/model-storage migration.
 
 This is not a general Translate-only catalog policy: any further package or language pair outside the curated target list needs a new decision. ADR-003/009/015/016 remain in force (catalog, out-of-process helper, pinned Hub revision + path jail, Ultra-only STT).
+
+### 2026-11-25 review follow-up (R2)
+
+Independent review of the first Debug requested changes. The narrow rules above are unchanged; these are corrections within them:
+
+- A missing/unread explicit Hy choice resolves to the binding's saved companion general mode first (Gemma stays Gemma), then the previous Smart/Gemma order. A temporary fallback never rewrites `cleanupMode` while `specializedModelID` remains saved; only a general requested mode may adopt and persist a general fallback.
+- The pinned package requires `LICENSE.txt` and `NOTICE` at install and relaunch, asserts `quantization.mode == "affine"` in addition to 4-bit/group 64, and rejects required/shard files that are symlinks or resolve outside the package directory (file-level confinement on top of the directory jail).
+- Download cancellation is forwarded to the Hub task and normalized to cancellation, so Cancel reports “not downloaded” without publishing readiness; a partial snapshot remains resumable by explicit Retry, and Delete removes only that package directory.
+- The “Рекомендуется для перевода” wording is retained because the maintainer explicitly requested it; it is a role hint, not a measured superiority claim over Gemma. Quality defects remain documented.
