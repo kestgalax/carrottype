@@ -5,7 +5,9 @@ Checks signed metadata, architecture, nested helper/metallib, the real startup r
 service factory (via the same executable's early probe), isolated paths, and signed negative
 identity copies. Negative copies run only with CFFIXED_USER_HOME pointed at a disposable home;
 a production identity is never launched against the real user profile. No TCC prompt, clipboard,
-hotkey or installed application is touched.
+installed application or production data is touched. The manual-test factory probe registers
+that copy's normal configured chords, so run this script only in a disposable user/VM session,
+never while the owner's working CarrotType or Test copy is in use.
 """
 import argparse
 import hashlib
@@ -196,12 +198,10 @@ with tempfile.TemporaryDirectory(prefix='carrottype-isolation-positive-') as fol
           str(payload['hubCacheRoot']).startswith(str(home / 'Library/Caches')), payload['hubCacheRoot'])
     check('probe reports isolated temp directory',
           str(payload['temporaryRoot']).startswith(str(home / 'Library/Caches')), payload['temporaryRoot'])
-    check('probe never registers global hotkeys', payload.get('registersGlobalHotkeys') is False)
-    check('probe allows one explicit test hotkey', payload.get('allowsTestHotkey') is True)
+    check('probe allows normal manual-test global hotkeys',
+          payload.get('registersGlobalHotkeys') is True)
     check('probe has no Sparkle updater', payload.get('updaterAvailable') is False)
     check('probe has no login item client', payload.get('loginAvailable') is False)
-    check('probe starts with no test hotkey registered',
-          payload.get('testHotkeyRegistered') is False)
     check('probe finds the nested helper', payload.get('helperPresent') is True)
     check('probe created the isolated models directory', Path(payload['modelsRoot']).is_dir())
     check('probe did not create a production support folder',

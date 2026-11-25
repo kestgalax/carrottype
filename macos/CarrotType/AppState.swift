@@ -162,22 +162,6 @@ final class AppState: ObservableObject {
 
     var isManualTestBuild: Bool { profile?.isManualTest == true }
 
-    /// Manual-test only: register exactly one explicit probe chord (never persisted).
-    @discardableResult
-    func configureManualTestHotkey(_ chord: KeyChord) -> Bool {
-        guard isManualTestBuild else { return false }
-        return hotkey.registerTestHotkey(chord)
-    }
-
-    func clearManualTestHotkey() {
-        hotkey.unregisterTestHotkey()
-    }
-
-    private func handleManualTestHotkey() {
-        guard isManualTestBuild, let binding = transformBindings.first else { return }
-        handleTransformHotkeyPressed(bindingID: binding.id)
-    }
-
     /// Selection-transform bindings (hotkey + kind + model); persisted via HotkeyService.
     var transformBindings: [TransformBinding] { hotkey.transformBindings }
 
@@ -235,7 +219,7 @@ final class AppState: ObservableObject {
         self.mediaTemporaryDirectory = mediaTemporaryDirectory ?? profile?.temporaryRoot
         let modelManager = modelManager ?? ModelManager()
         let permissions = permissions ?? PermissionService(defaults: defaults)
-        let hotkey = hotkey ?? HotkeyService(defaults: defaults, registersGlobalHotkeys: profile?.registersGlobalHotkeys ?? true, allowsTestHotkey: profile?.allowsTestHotkey ?? false)
+        let hotkey = hotkey ?? HotkeyService(defaults: defaults, registersGlobalHotkeys: profile?.registersGlobalHotkeys ?? true)
         let audioInput = audioInput ?? AudioInputService(defaults: defaults)
         let audioLevel = audioLevel ?? AudioLevelMonitor()
         self.modelManager = modelManager
@@ -386,9 +370,6 @@ final class AppState: ObservableObject {
         }
         hotkey.setOnTransformHotkey { [weak self] bindingID in
             self?.handleTransformHotkeyPressed(bindingID: bindingID)
-        }
-        hotkey.setOnTestHotkey { [weak self] in
-            self?.handleManualTestHotkey()
         }
         hotkey.setOnEscapeCancel { [weak self] in
             guard let self else { return }

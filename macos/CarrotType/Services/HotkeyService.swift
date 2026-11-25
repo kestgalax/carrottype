@@ -119,8 +119,6 @@ struct KeyChord: Equatable, Hashable, Codable {
 enum HotkeyCaptureTarget: Equatable {
     case dictation
     case transformBinding(UUID)
-    /// Manual-test build only: one explicit probe chord, never persisted.
-    case manualTestProbe
 }
 
 /// Carbon callbacks cannot capture Swift context; bridge via unsafe pointer.
@@ -155,10 +153,6 @@ private func carrottypeHotKeyEventHandler(
             if !isRelease {
                 service.handleCarbonEscapeCancel()
             }
-        case 100:
-            if !isRelease {
-                service.handleCarbonTestHotkey()
-            }
         default:
             if !isRelease, hkID.id >= 3 {
                 service.handleCarbonTransformHotkey(carbonID: hkID.id)
@@ -179,12 +173,10 @@ final class HotkeyService: ObservableObject {
 
     private let defaults: UserDefaults
     private let registersGlobalHotkeys: Bool
-    private let allowsTestHotkey: Bool
     private var hotKeyRef: EventHotKeyRef?
     private var transformHotKeyRefs: [EventHotKeyRef?] = []
     private var transformCarbonIDByBindingID: [UUID: UInt32] = [:]
     private var escapeHotKeyRef: EventHotKeyRef?
-    private var testHotKeyRef: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
     private var localMonitor: Any?
     private var pttGlobalReleaseMonitor: Any?
@@ -197,23 +189,16 @@ final class HotkeyService: ObservableObject {
     private var onHotkeyReleased: (() -> Void)?
     private var onTransformHotkey: ((UUID) -> Void)?
     private var onEscapeCancel: (() -> Void)?
-    private var onTestHotkey: (() -> Void)?
-    /// Manual-test probe: in-memory only, cleared on quit/relaunch by construction.
-    @Published private(set) var testChord: KeyChord?
-    @Published private(set) var isTestHotkeyRegistered = false
 
     private let hotKeyID = EventHotKeyID(signature: OSType(0x43525450), id: 1) // 'CRTP'
     private let escapeHotKeyID = EventHotKeyID(signature: OSType(0x43525450), id: 2)
-    private let testHotKeyID = EventHotKeyID(signature: OSType(0x43525450), id: 100)
 
     init(
         defaults: UserDefaults = .standard,
-        registersGlobalHotkeys: Bool = true,
-        allowsTestHotkey: Bool = false
+        registersGlobalHotkeys: Bool = true
     ) {
         self.defaults = defaults
         self.registersGlobalHotkeys = registersGlobalHotkeys
-        self.allowsTestHotkey = allowsTestHotkey
         let dictation: KeyChord
         if let data = defaults.data(forKey: Keys.dictationChord),
            let saved = try? JSONDecoder().decode(KeyChord.self, from: data) {
@@ -271,11 +256,6 @@ final class HotkeyService: ObservableObject {
         onEscapeCancel = handler
     }
 
-    /// Manual-test only: the explicit probe chord triggers this test action.
-    func setOnTestHotkey(_ handler: @escaping () -> Void) {
-        onTestHotkey = handler
-    }
-
     func handleCarbonHotkeyPressed() {
         guard !isRecording else { return }
         onHotkey?()
@@ -328,11 +308,6 @@ final class HotkeyService: ObservableObject {
 
     func handleCarbonEscapeCancel() {
         onEscapeCancel?()
-    }
-
-    func handleCarbonTestHotkey() {
-        guard allowsTestHotkey, isTestHotkeyRegistered else { return }
-        onTestHotkey?()
     }
 
     func setEscapeCancelRegistered(_ enabled: Bool) {
@@ -416,8 +391,6 @@ final class HotkeyService: ObservableObject {
             transformBindings[index].chord = chord
             TransformBindingsStore.save(transformBindings, defaults: defaults)
             objectWillChange.send()
-        case .manualTestProbe:
-            _ = registerTestHotkey(chord)
         }
     }
 
@@ -429,54 +402,10 @@ final class HotkeyService: ObservableObject {
         apply(.defaultTransform, for: .transformBinding(id))
     }
 
-    /// Manual-test only. Registers exactly one own chord; a system conflict is reported and the
-    /// foreign registration is left untouched. Never persisted, so relaunch starts disabled.
-    @discardableResult
-    func registerTestHotkey(_ chord: KeyChord) -> Bool {
-        guard allowsTestHotkey else { return false }
-        unregisterTestHotkey()
-        installHandlerIfNeeded()
-        var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(
-            UInt32(chord.keyCode),
-            chord.carbonModifiers,
-            testHotKeyID,
-            GetApplicationEventTarget(),
-            0,
-            &ref
-        )
-        guard status == noErr, let ref else {
-            lastCaptureConflict = true
-            lastConflictTarget = .manualTestProbe
-            NSLog("CarrotType: RegisterEventHotKey manual-test probe failed status=%d", status)
-            return false
-        }
-        testHotKeyRef = ref
-        testChord = chord
-        isTestHotkeyRegistered = true
-        lastCaptureConflict = false
-        lastConflictTarget = nil
-        objectWillChange.send()
-        return true
-    }
-
-    func unregisterTestHotkey() {
-        if let testHotKeyRef {
-            UnregisterEventHotKey(testHotKeyRef)
-            self.testHotKeyRef = nil
-        }
-        if isTestHotkeyRegistered || testChord != nil {
-            isTestHotkeyRegistered = false
-            testChord = nil
-            objectWillChange.send()
-        }
-    }
-
     /// Release every registration this process owns (quit path).
     func unregisterAllOwnedHotkeys() {
         unregisterGlobalHotkey()
         unregisterEscapeCancelHotkey()
-        unregisterTestHotkey()
         if let eventHandler {
             RemoveEventHandler(eventHandler)
             self.eventHandler = nil

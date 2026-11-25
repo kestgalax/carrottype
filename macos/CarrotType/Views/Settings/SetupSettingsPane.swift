@@ -115,7 +115,7 @@ struct SetupSettingsPane: View {
                 locale: locale
             )
             if appState.isManualTestBuild {
-                ManualTestIsolationSection(appState: appState, hotkey: appState.hotkey)
+                ManualTestIsolationSection(appState: appState)
             }
             Section {
                 if let package = appState.modelManager.sttPackages.first {

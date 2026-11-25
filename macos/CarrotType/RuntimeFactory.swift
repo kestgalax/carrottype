@@ -2,7 +2,7 @@ import Foundation
 import HuggingFace
 
 /// The single startup factory. It is the only place where profile-specific service
-/// implementations are chosen, so "no updater / no login item / no global hotkeys" is a
+/// implementations are chosen, so "no updater / no login item / profile-scoped hotkeys" is a
 /// property of construction rather than a later guard.
 @MainActor
 enum AppRuntimeFactory {
@@ -42,8 +42,7 @@ enum AppRuntimeFactory {
         let permissions = PermissionService(defaults: defaults)
         let hotkey = HotkeyService(
             defaults: defaults,
-            registersGlobalHotkeys: profile.registersGlobalHotkeys,
-            allowsTestHotkey: profile.allowsTestHotkey
+            registersGlobalHotkeys: profile.registersGlobalHotkeys
         )
         let audioInput = AudioInputService(defaults: defaults)
         let usageStats = UsageStatsStore(fileURL: profile.statsFileURL)
@@ -101,10 +100,8 @@ enum RuntimeProbe {
             "hubCacheRoot": profile.hubCacheRoot?.path ?? "",
             "temporaryRoot": profile.temporaryRoot?.path ?? "",
             "registersGlobalHotkeys": profile.registersGlobalHotkeys,
-            "allowsTestHotkey": profile.allowsTestHotkey,
             "updaterAvailable": factoryState?.updates.isAvailable ?? profile.allowsUpdater,
             "loginAvailable": factoryState?.launchAtLogin.isAvailable ?? profile.allowsLoginItem,
-            "testHotkeyRegistered": factoryState?.hotkey.isTestHotkeyRegistered ?? false,
             "helperPresent": FileManager.default.isExecutableFile(
                 atPath: Bundle.main.bundleURL
                     .appendingPathComponent("Contents/MacOS/CarrotTypeCleanupHelper").path

@@ -98,12 +98,11 @@ struct RuntimeProfile: Equatable, Sendable {
     let hubCacheRoot: URL?
     /// Fixed temp directory for isolated profiles. `nil` keeps the system temporary directory.
     let temporaryRoot: URL?
-    /// True only for production. Test copies never register system-wide chords.
+    /// True for production and the manually shared Test copy: both register the user's configured
+    /// dictation/transform/Escape/PTT chords. Fixture and update-staging harnesses stay silent.
     let registersGlobalHotkeys: Bool
     let allowsUpdater: Bool
     let allowsLoginItem: Bool
-    /// Manual-test may register exactly one explicit probe chord on request.
-    let allowsTestHotkey: Bool
 
     var isManualTest: Bool { flavor == .manualTest }
 
@@ -358,10 +357,9 @@ enum RuntimeProfileResolver {
             statsFileURL: statsFile,
             hubCacheRoot: isolated ? cacheBase.appendingPathComponent("huggingface", isDirectory: true) : nil,
             temporaryRoot: temporaryRoot,
-            registersGlobalHotkeys: flavor == .production,
+            registersGlobalHotkeys: flavor == .production || flavor == .manualTest,
             allowsUpdater: flavor == .production || flavor == .updateStaging,
-            allowsLoginItem: flavor == .production,
-            allowsTestHotkey: flavor == .manualTest
+            allowsLoginItem: flavor == .production
         )
     }
 
