@@ -49,7 +49,28 @@ successful Retry, no-op cancel after commit and clean Delete. Restored the lost 
 artifacts untouched. Full evidence: `dist/.builds.noindex/Hy-MT3-Debug-R3/REPORT.md`.
 No publication/push.
 
-## Motion OS consumer removed — 2026-11-17
+## Hy-MT3 R4 — download progress from real URLSession bytes — 2026-11-25
+
+Issue #8: a fresh 1 GB Hy cache showed 0 % for ~508 s because the only sources were the aggregate
+Hub `Progress` and a disk estimate, while `URLSessionDownloadTask` keeps its body in a temporary file
+until EOF. Each MLX attempt now creates its own foreground `URLSession`/`HubClient` through a factory
+kept for `debug-profile-isolation` (#9) and samples that session's download tasks every 200 ms
+(200/206 only, original repo path before the CDN redirect, current revision; a Range offset applies
+only with a confirmed `Content-Range`; per-file maxima survive a task leaving `allTasks`; verified
+same-revision files merge by path via max). `ModelManager` takes the maximum of session bytes,
+aggregate Hub fraction and destination-only disk fallback, never their sum; the visible percent is
+monotonic, published only on a changed whole percent, capped at 99 % until the Ready commit, and when
+no honest denominator exists it shows bytes without a percent. Transfer ends in a distinct
+`.verifying` phase before SHA/size validation; late callbacks are ignored; Cancel stays active through
+verification; generation invalidation protects a newer Retry, which also waits for the old writer.
+Comments/spec now say Retry is a new attempt and no partial-weight reuse is promised.
+
+Evidence: loopback `--fixture-download` and real Hy HTTPS `--real-download-progress` runs and the R3
+`--download-e2e` were completed on the build immediately before the last `ModelManager` edit; the
+final tree has a successful arm64 Debug build and base check output only. The repeat e2e on the final
+tree was interrupted after staging/signing the temporary app (no check output) and must be rerun in a
+separate session. No merge, publication, push or production-ID artifact.
+
 
 Maintainer asked to drop Motion OS from the CarrotType repo after 0.12.0 shipped without a demo
 («без демо»). Removed `motion/`, `motion.config.json`, `scripts/run-motion.mjs`,

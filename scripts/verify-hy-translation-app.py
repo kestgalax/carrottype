@@ -28,9 +28,15 @@ parser.add_argument('--models-root', type=Path,
                     help='Optional sandboxed …/carrottype-update-test.hy-mt3.<uuid>/models containing cleanup.hy-mt3-1.8b-4bit. '
                          'Without it, catalog/persistence/policy checks still run; snapshot and helper checks are skipped.')
 parser.add_argument('--real', action='store_true', help='Also run real RU→EN / EN→RU through the helper')
+parser.add_argument('--fixture-download', action='store_true',
+                    help='Deterministic loopback Hub: intermediate bytes before EOF, pause, cancel, '
+                         'retry and the Verifying phase. No external network.')
+parser.add_argument('--real-download-progress', action='store_true',
+                    help='Opt-in network test against the real Hy HTTPS snapshot: observe intermediate '
+                         'percents and cancel (or HY_MT3_REAL_DOWNLOAD_FULL=1 to finish).')
 parser.add_argument('--download-e2e', action='store_true',
-                    help='Opt-in network test: cancel mid-download, retry/resume, delete. '
-                         'Uses a fresh isolated home and Hub cache.')
+                    help='Opt-in network test: cancel mid-download, retry, delete. '
+                         'Uses a fresh isolated home and Hub cache; no partial-weight reuse is assumed.')
 args = parser.parse_args()
 
 root = Path(__file__).resolve().parents[1]
@@ -76,11 +82,17 @@ with tempfile.TemporaryDirectory(prefix='carrottype-hy-mt3-app-') as directory:
         '-o', str(app / 'Contents/MacOS/CarrotType')], check=True, cwd=root / 'macos')
     subprocess.run([str(root / 'macos/scripts/sign-app.sh'), str(app), '-'], check=True)
     environment = dict(os.environ)
-    if args.download_e2e:
+    if args.fixture_download or args.real_download_progress or args.download_e2e:
         home = Path(directory) / 'download-home'
         (home / 'Library').mkdir(parents=True, exist_ok=True)
+    if args.fixture_download:
+        environment['HY_MT3_FIXTURE_DOWNLOAD'] = '1'
+    if args.real_download_progress:
+        environment['HY_MT3_REAL_DOWNLOAD_PROGRESS'] = '1'
+    if args.download_e2e:
         environment['HY_MT3_DOWNLOAD_E2E'] = '1'
-    elif args.models_root is not None:
+    if args.models_root is not None and not (
+            args.fixture_download or args.real_download_progress or args.download_e2e):
         models_root = args.models_root.resolve()
         # The helper's path jail is derived from the signed fixture identity, not from the
         # environment: Application Support/carrottype-update-test.<name>.<uuid>/models.
@@ -96,14 +108,14 @@ with tempfile.TemporaryDirectory(prefix='carrottype-hy-mt3-app-') as directory:
             raise SystemExit(
                 f'Models root must be the isolated fixture path for this staged identity: {expected}')
         environment['HY_MT3_MODELS_ROOT'] = str(models_root)
-    else:
+    elif not (args.fixture_download or args.real_download_progress or args.download_e2e):
         home = Path(directory) / 'home'
         (home / 'Library').mkdir(parents=True, exist_ok=True)
     environment['CFFIXED_USER_HOME'] = str(home)
     if args.real:
         environment['HY_MT3_REAL'] = '1'
     result = subprocess.run([str(app / 'Contents/MacOS/CarrotType'), str(output)],
-                            check=False, timeout=900, env=environment,
+                            check=False, timeout=2400, env=environment,
                             capture_output=True, text=True)
     print(result.stdout)
     if result.returncode != 0:

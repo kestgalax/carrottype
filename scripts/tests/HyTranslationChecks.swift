@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+import HuggingFace
+import Network
 @testable import CarrotType
 
 /// Optional Hy-MT3 Translate-only package checks (ADR-012 amendment, 2026-11-25).
@@ -29,9 +31,16 @@ struct HyTranslationChecks {
         try checkMigrationAndStore(defaults: defaults)
         checkSelectionPolicy()
         try checkReadiness(fixture: fixture, output: output)
+        checkSamplerByteAccounting()
         try checkHelperContract()
+        if ProcessInfo.processInfo.environment["HY_MT3_FIXTURE_DOWNLOAD"] == "1" {
+            try await checkDeterministicDownloadProgress(fixture: fixture)
+        }
         if ProcessInfo.processInfo.environment["HY_MT3_DOWNLOAD_E2E"] == "1" {
             try await checkDownloadCancelRetry(fixture: fixture)
+        }
+        if ProcessInfo.processInfo.environment["HY_MT3_REAL_DOWNLOAD_PROGRESS"] == "1" {
+            try await checkRealHyProgress(fixture: fixture)
         }
         if ProcessInfo.processInfo.environment["HY_MT3_REAL"] == "1" {
             try await checkRealPipeline()
@@ -55,6 +64,14 @@ struct HyTranslationChecks {
         expect(hy.hubWeightBytes == HyTranslationModel.weightByteCount, "Hy weight size")
         expect(hy.hubWeightSHA256 == HyTranslationModel.weightSHA256, "Hy weight digest")
         expect(hy.runtimeHint == "mlx-lm", "Hy uses the existing MLX helper")
+
+        // Qwen/Gemma share the same MLX snapshot path as Hy; Ultra stays on FluidAudio.
+        for id in ["cleanup.qwen3-0.6b-4bit", "cleanup.qwen3-1.7b-4bit", "cleanup.gemma4-e2b-4bit"] {
+            expect(catalog.packages.first { $0.id == id }?.runtimeHint == "mlx-lm",
+                   "\(id) uses the shared MLX download path")
+        }
+        expect(catalog.packages.first { $0.id == BundledModelCatalog.parakeetUltraSTTID }?.runtimeHint
+               == "parakeet-fluidaudio", "Ultra is outside the MLX path")
 
         let fallback = BundledModelCatalog.fallback.packages.first { $0.id == HyTranslationModel.packageID }
         expect(fallback?.hubRevision == hy.hubRevision, "JSON and fallback catalogs agree")
@@ -392,11 +409,709 @@ struct HyTranslationChecks {
         try FileManager.default.copyItem(at: from, to: destination.appendingPathComponent(name))
     }
 
+    // MARK: - Deterministic Hub fixture (no network)
+
+    /// Blocks the post-transfer validation phase so the test can observe the explicit `.verifying`
+    /// state and cancel exactly there.
+    final class TestValidationGate: @unchecked Sendable {
+        private let semaphore = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var enteredFlag = false
+
+        var entered: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return enteredFlag
+        }
+
+        func wait() {
+            lock.lock()
+            enteredFlag = true
+            lock.unlock()
+            semaphore.wait()
+        }
+
+        func open() {
+            semaphore.signal()
+        }
+    }
+
+    /// Minimal loopback Hub: tree API, HEAD metadata, GET with a deliberately slow first body part
+    /// that is held until the harness releases it. Returns assigned port, bytes sent and held body.
+    final class FixtureHubServer: @unchecked Sendable {
+        private let repoID: String
+        private let revision: String
+        private let files: [String: Data]
+        private let treeJSON: Data
+        private let largePath: String
+        private let firstPartBytes: Int
+        private let prefixChunks: Int
+        private let listener: NWListener
+        private let queue = DispatchQueue(label: "com.carrottype.fixture-hub")
+        private let lock = NSLock()
+        private var readyContinuation: CheckedContinuation<UInt16, Error>?
+        private var held: [UUID: (connection: NWConnection, remaining: Data)] = [:]
+        private var connections: [UUID: NWConnection] = [:]
+        private var sentLargeBytes: Int64 = 0
+        private var holdLargeBody = true
+
+        init(
+            repoID: String,
+            revision: String,
+            files: [(path: String, data: Data)],
+            largePath: String,
+            firstPartBytes: Int,
+            prefixChunks: Int = 8
+        ) throws {
+            self.repoID = repoID
+            self.revision = revision
+            self.files = Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0.data) })
+            self.largePath = largePath
+            self.firstPartBytes = firstPartBytes
+            self.prefixChunks = max(1, prefixChunks)
+            let entries: [[String: Any]] = files.map { file in
+                [
+                    "type": "file",
+                    "path": file.path,
+                    "size": file.data.count,
+                    "oid": String(repeating: "a", count: 40),
+                ]
+            }
+            treeJSON = try JSONSerialization.data(withJSONObject: entries)
+            listener = try NWListener(using: .tcp, on: .any)
+        }
+
+        var sentLarge: Int64 {
+            lock.lock()
+            defer { lock.unlock() }
+            return sentLargeBytes
+        }
+
+        var heldCount: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return held.count
+        }
+
+        func start() async throws -> UInt16 {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.lock()
+                readyContinuation = continuation
+                lock.unlock()
+                listener.stateUpdateHandler = { [weak self] state in
+                    guard let self else { return }
+                    switch state {
+                    case .ready:
+                        self.resolveReady(.success(self.listener.port?.rawValue ?? 0))
+                    case .failed(let error):
+                        self.resolveReady(.failure(error))
+                    default:
+                        break
+                    }
+                }
+                listener.newConnectionHandler = { [weak self] connection in
+                    self?.accept(connection)
+                }
+                listener.start(queue: queue)
+            }
+        }
+
+        func releaseLargeBody() {
+            lock.lock()
+            holdLargeBody = false
+            let pending = Array(held.values)
+            held.removeAll()
+            lock.unlock()
+            for item in pending {
+                sentLargeBytes += Int64(item.remaining.count)
+                item.connection.send(content: item.remaining, completion: .contentProcessed { [weak self] _ in
+                    self?.close(item.connection)
+                })
+            }
+        }
+
+        func stop() {
+            lock.lock()
+            let open = Array(connections.values)
+            connections.removeAll()
+            held.removeAll()
+            lock.unlock()
+            for connection in open { connection.cancel() }
+            listener.cancel()
+        }
+
+        private func resolveReady(_ result: Result<UInt16, Error>) {
+            lock.lock()
+            let continuation = readyContinuation
+            readyContinuation = nil
+            lock.unlock()
+            guard let continuation else { return }
+            switch result {
+            case .success(let port): continuation.resume(returning: port)
+            case .failure(let error): continuation.resume(throwing: error)
+            }
+        }
+
+        private func accept(_ connection: NWConnection) {
+            let id = UUID()
+            lock.lock()
+            connections[id] = connection
+            lock.unlock()
+            connection.stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .failed, .cancelled:
+                    self?.remove(id)
+                default:
+                    break
+                }
+            }
+            connection.start(queue: queue)
+            receive(id: id, connection: connection, buffer: Data())
+        }
+
+        private func remove(_ id: UUID) {
+            lock.lock()
+            connections[id] = nil
+            held[id] = nil
+            lock.unlock()
+        }
+
+        private func close(_ connection: NWConnection) {
+            connection.cancel()
+        }
+
+        private func receive(id: UUID, connection: NWConnection, buffer: Data) {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) {
+                [weak self] data, _, isComplete, error in
+                guard let self else { return }
+                var buffer = buffer
+                if let data { buffer.append(data) }
+                if let headerEnd = buffer.range(of: Data("\r\n\r\n".utf8)) {
+                    let header = String(decoding: buffer[..<headerEnd.lowerBound], as: UTF8.self)
+                    self.respond(id: id, connection: connection, header: header)
+                } else if error != nil || isComplete {
+                    self.remove(id)
+                    connection.cancel()
+                } else {
+                    self.receive(id: id, connection: connection, buffer: buffer)
+                }
+            }
+        }
+
+        private func respond(id: UUID, connection: NWConnection, header: String) {
+            let lines = header.components(separatedBy: "\r\n")
+            guard let request = lines.first else {
+                close(connection)
+                return
+            }
+            let parts = request.split(separator: " ")
+            guard parts.count >= 2 else {
+                close(connection)
+                return
+            }
+            let method = parts[0].uppercased()
+            let target = String(parts[1])
+            let path = target.split(separator: "?", maxSplits: 1).first.map(String.init) ?? target
+            var requestHeaders: [String: String] = [:]
+            for line in lines.dropFirst() {
+                guard let colon = line.firstIndex(of: ":") else { continue }
+                requestHeaders[line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()] =
+                    line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            }
+
+            if path.hasPrefix("/api/") {
+                sendHeadAndBody(
+                    id: id, connection: connection, status: 200,
+                    headers: [
+                        "Content-Type": "application/json",
+                        "Connection": "close",
+                    ],
+                    body: treeJSON, hold: false)
+                return
+            }
+
+            let marker = "/\(repoID)/resolve/\(revision)/"
+            guard path.hasPrefix(marker) else {
+                sendHeadAndBody(
+                    id: id, connection: connection, status: 404,
+                    headers: ["Connection": "close"], body: Data("not found".utf8), hold: false)
+                return
+            }
+            let fileName = String(path.dropFirst(marker.count))
+            guard let file = files[fileName] else {
+                sendHeadAndBody(
+                    id: id, connection: connection, status: 404,
+                    headers: ["Connection": "close"], body: Data("not found".utf8), hold: false)
+                return
+            }
+            let etag = "fixture-" + fileName.replacingOccurrences(of: ".", with: "-")
+            var responseHeaders: [String: String] = [
+                "Content-Type": "application/octet-stream",
+                "Content-Length": "\(file.count)",
+                "ETag": "\"\(etag)\"",
+                "X-Linked-Etag": "\"\(etag)\"",
+                "X-Repo-Commit": revision,
+                "Accept-Ranges": "bytes",
+                "Connection": "close",
+            ]
+            if method == "HEAD" {
+                sendHeadAndBody(
+                    id: id, connection: connection, status: 200,
+                    headers: responseHeaders, body: Data(), hold: false)
+                return
+            }
+
+            var body = file
+            if let range = requestHeaders["range"], range.hasPrefix("bytes=") {
+                let value = range.dropFirst("bytes=".count)
+                let bounds = value.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+                if bounds.count == 2, let start = Int(bounds[0]), start < file.count {
+                    body = file.subdata(in: start..<file.count)
+                    responseHeaders["Content-Length"] = "\(body.count)"
+                    responseHeaders["Content-Range"] = "bytes \(start)-\(file.count - 1)/\(file.count)"
+                    sendHeadAndBody(
+                        id: id, connection: connection, status: 206,
+                        headers: responseHeaders, body: body,
+                        hold: fileName == largePath && holdLargeBody)
+                    return
+                }
+            }
+            sendHeadAndBody(
+                id: id, connection: connection, status: 200,
+                headers: responseHeaders, body: body,
+                hold: fileName == largePath && holdLargeBody)
+        }
+
+        /// Sends headers and (for the large GET) a slow prefix, then parks the remainder until
+        /// `releaseLargeBody()`. All other responses are sent in one piece.
+        private func sendHeadAndBody(
+            id: UUID,
+            connection: NWConnection,
+            status: Int,
+            headers: [String: String],
+            body: Data,
+            hold: Bool
+        ) {
+            let reason = status == 206 ? "Partial Content" : (status == 200 ? "OK" : "Error")
+            var head = "HTTP/1.1 \(status) \(reason)\r\n"
+            for (key, value) in headers.sorted(by: { $0.key < $1.key }) {
+                head += "\(key): \(value)\r\n"
+            }
+            head += "\r\n"
+            let headData = Data(head.utf8)
+
+            guard hold, body.count > firstPartBytes else {
+                var payload = headData
+                payload.append(body)
+                if headers["Content-Length"] != "0" {
+                    sentLargeBytes += Int64(body.count)
+                }
+                connection.send(content: payload, completion: .contentProcessed { [weak self] _ in
+                    self?.close(connection)
+                })
+                return
+            }
+
+            connection.send(content: headData, completion: .contentProcessed { [weak self] error in
+                guard let self, error == nil else {
+                    self?.close(connection)
+                    return
+                }
+                self.sendPrefixChunk(
+                    id: id,
+                    connection: connection,
+                    body: body,
+                    offset: 0,
+                    chunk: max(1, firstPartBytes / self.prefixChunks),
+                    chunkDelay: 0.08)
+            })
+        }
+
+        private func sendPrefixChunk(
+            id: UUID,
+            connection: NWConnection,
+            body: Data,
+            offset: Int,
+            chunk: Int,
+            chunkDelay: TimeInterval
+        ) {
+            let end = min(offset + chunk, firstPartBytes)
+            let data = body.subdata(in: offset..<end)
+            sentLargeBytes += Int64(data.count)
+            connection.send(content: data, completion: .contentProcessed { [weak self] error in
+                guard let self, error == nil else {
+                    self?.close(connection)
+                    return
+                }
+                if end < self.firstPartBytes, end < body.count {
+                    self.queue.asyncAfter(deadline: .now() + chunkDelay) {
+                        self.sendPrefixChunk(
+                            id: id,
+                            connection: connection,
+                            body: body,
+                            offset: end,
+                            chunk: chunk,
+                            chunkDelay: chunkDelay)
+                    }
+                } else {
+                    let remaining = Data(body.dropFirst(end))
+                    self.lock.lock()
+                    if remaining.isEmpty {
+                        self.lock.unlock()
+                        self.close(connection)
+                    } else {
+                        self.held[id] = (connection, remaining)
+                        self.lock.unlock()
+                        // Observe client EOF/reset while the body is parked so a cancelled
+                        // transfer is observable by the harness.
+                        connection.receive(minimumIncompleteLength: 1, maximumLength: 1) {
+                            [weak self] _, _, isComplete, error in
+                            if isComplete || error != nil {
+                                self?.remove(id)
+                                connection.cancel()
+                            }
+                        }
+                    }
+                }
+            })
+        }
+    }
+
+    /// Deterministic reproduction of #8 on loopback: the body is delivered in slow chunks and then
+    /// held until the harness releases it. The old disk-only estimate stayed at 0 % for this whole
+    /// window; the check fails before EOF if the visible percent never leaves 0.
+    @MainActor
+    static func checkDeterministicDownloadProgress(fixture: URL) async throws {
+        let revision = "0123456789abcdef0123456789abcdef01234567"
+        let repoID = "fixture/hub"
+        let packageID = "fixture.mlx-slow"
+        let cacheRoot = fixture.appendingPathComponent("fixture-hub-cache", isDirectory: true)
+        let modelsRoot = fixture.appendingPathComponent("fixture-hub-models", isDirectory: true)
+        try? FileManager.default.removeItem(at: cacheRoot)
+        try? FileManager.default.removeItem(at: modelsRoot)
+        try FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: modelsRoot, withIntermediateDirectories: true)
+
+        let weightBytes = 4 * 1024 * 1024
+        var weight = Data(count: weightBytes)
+        for index in stride(from: 0, to: weightBytes, by: 4096) {
+            weight[index] = UInt8(truncatingIfNeeded: index)
+        }
+        let config = Data("{\"fixture\":true}".utf8)
+        let tokenizer = Data(repeating: 0x7b, count: 2_048)
+        let files: [(path: String, data: Data)] = [
+            ("config.json", config),
+            ("tokenizer.json", tokenizer),
+            ("model.safetensors", weight),
+        ]
+        let server = try FixtureHubServer(
+            repoID: repoID,
+            revision: revision,
+            files: files,
+            largePath: "model.safetensors",
+            firstPartBytes: weightBytes / 2)
+        let port = try await server.start()
+        defer { server.stop() }
+
+        let host = URL(string: "http://127.0.0.1:\(port)")!
+        let cache = HubCache(location: .fixed(directory: cacheRoot))
+        ModelManager.testHubClientFactory = { session in
+            HubClient(session: session, host: host, cache: cache)
+        }
+        defer { ModelManager.testHubClientFactory = nil }
+
+        let catalog = ModelCatalogFile(version: 1, packages: [
+            CatalogPackage(
+                id: packageID,
+                role: .cleanup,
+                displayName: "Fixture MLX",
+                approximateBytes: Int64(weightBytes + config.count + tokenizer.count + 1_000_000),
+                languagesBlurb: "fixture",
+                license: "Apache-2.0",
+                recommended: false,
+                downloadURL: "https://example.invalid/\(repoID)",
+                runtimeHint: "mlx-lm",
+                hubRepoID: repoID,
+                downloadable: true,
+                hubRevision: revision
+            )
+        ])
+        let manager = ModelManager(catalog: catalog, modelsRoot: modelsRoot)
+        let directory = modelsRoot.appendingPathComponent(packageID, isDirectory: true)
+        let readyMarker = directory.appendingPathComponent(".ready")
+        let revisionMarker = directory.appendingPathComponent(".hub-revision")
+
+        func currentTransfer() -> PackageDownloadTransfer? {
+            manager.status(for: packageID).downloadTransfer
+        }
+
+        // 1. Transfer: observe real bytes (strictly monotonic) and a stable pause before EOF.
+        manager.download(packageID)
+        var observedFractions: [Double] = []
+        let firstPercentDeadline = Date().addingTimeInterval(25)
+        while Date() < firstPercentDeadline {
+            if let fraction = currentTransfer()?.fraction, fraction > 0 {
+                observedFractions.append(fraction)
+                let distinctPercents = Set(observedFractions.map { Int($0 * 100) })
+                if fraction > 0.05, fraction < 0.95, distinctPercents.count >= 2 { break }
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        expect(zip(observedFractions, observedFractions.dropFirst())
+                .allSatisfy { $0 <= $1 }, "visible progress never decreases: \(observedFractions)")
+        guard let firstTransfer = currentTransfer(),
+              let firstFraction = firstTransfer.fraction,
+              firstFraction > 0.05, firstFraction < 0.95
+        else {
+            expect(false, "fixture download never reported intermediate progress before EOF: "
+                + "\(String(describing: manager.status(for: packageID)))")
+            return
+        }
+        expect(Set(observedFractions.map { Int($0 * 100) }).count >= 2,
+               "at least two distinct intermediate percents before EOF: \(observedFractions)")
+        expect(FileManager.default.fileExists(atPath: readyMarker.path) == false,
+               "progress must be visible before readiness")
+        // The Hub writes the large body into a URLSession temporary file until it ends; only the
+        // small files have reached the destination by now. R3's disk-only estimate therefore stayed
+        // at 0 % (below the old >1 % filter), so this assertion makes the regression observable
+        // before EOF instead of accepting 99 % after the full file.
+        let totalFixtureBytes = Int64(weightBytes + config.count + tokenizer.count)
+        let diskFraction = Double(directorySize(directory)) / Double(totalFixtureBytes)
+        expect(diskFraction < 0.01,
+               "destination has only the small files mid-body (\(diskFraction * 100) %), so a "
+                + "disk-only estimate would stay at 0%")
+        let bytesAtPause = manager.downloadDiagnostics[packageID]?.receivedBytes ?? 0
+        expect(bytesAtPause > 0, "in-flight bytes are measured")
+        print("FIXTURE_PROGRESS before-eof percents=\(observedFractions.map { Int($0 * 100) }) "
+            + "bytes=\(bytesAtPause)")
+
+        // Wait until the fixture has delivered its whole prefix and is parked.
+        let heldDeadline = Date().addingTimeInterval(10)
+        while server.heldCount == 0, Date() < heldDeadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        // Let the last buffered chunk and the sampler tick settle before measuring the pause.
+        try await Task.sleep(nanoseconds: 800_000_000)
+        let pausePercent = Int((currentTransfer()?.fraction ?? 0) * 100)
+        let pauseBytes = manager.downloadDiagnostics[packageID]?.receivedBytes ?? 0
+        let pauseSent = server.sentLarge
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        let pausedPercent = Int((currentTransfer()?.fraction ?? 0) * 100)
+        expect(pausedPercent == pausePercent, "percent stays stable while the body is held")
+        expect((manager.downloadDiagnostics[packageID]?.receivedBytes ?? 0) == pauseBytes,
+               "byte counter stays stable while the body is held")
+        expect(server.sentLarge == pauseSent, "the fixture did not send more body during the pause")
+
+        // 2. Cancel during the body: visible state, markers and the transport actually stop.
+        manager.cancelDownload(packageID)
+        expect(manager.status(for: packageID) == .notDownloaded, "cancel during body → not downloaded")
+        let stoppedDeadline = Date().addingTimeInterval(10)
+        while server.heldCount > 0, Date() < stoppedDeadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        expect(server.heldCount == 0, "cancel closes the held download connection")
+        let bytesAfterCancel = server.sentLarge
+        try await Task.sleep(nanoseconds: 800_000_000)
+        expect(server.sentLarge == bytesAfterCancel, "no bytes are transferred after cancel")
+        expect(!FileManager.default.fileExists(atPath: readyMarker.path)
+               && !FileManager.default.fileExists(atPath: revisionMarker.path),
+               "cancel during body leaves no readiness markers")
+
+        // 3. Retry reaches verification after EOF; the transfer phase is closed there.
+        let gate = TestValidationGate()
+        ModelManager.testInstallValidation = { _ in gate.wait() }
+        defer { ModelManager.testInstallValidation = nil }
+        manager.download(packageID)
+        let retryHeldDeadline = Date().addingTimeInterval(25)
+        while server.heldCount == 0, Date() < retryHeldDeadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        expect(server.heldCount > 0, "retry serves the slow body before EOF")
+        expect((manager.status(for: packageID).downloadProgress ?? 0) > 0.05,
+               "retry reports real bytes before EOF")
+        server.releaseLargeBody()
+        let verifyingDeadline = Date().addingTimeInterval(25)
+        while Date() < verifyingDeadline {
+            if manager.status(for: packageID) == .verifying { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        expect(manager.status(for: packageID) == .verifying,
+               "post-EOF phase is Verifying, got \(manager.status(for: packageID))")
+        expect(manager.status(for: packageID).downloadProgress == nil,
+               "verification has no transfer percent")
+        expect(manager.status(for: packageID).isActiveDownload, "verification stays cancellable")
+        expect(gate.entered, "validation actually started")
+        expect(!FileManager.default.fileExists(atPath: readyMarker.path),
+               "verification runs before readiness markers")
+
+        // 4. Cancel during verification: no markers, then a clean Retry → Ready.
+        manager.cancelDownload(packageID)
+        expect(manager.status(for: packageID) == .notDownloaded, "cancel during verification → not downloaded")
+        gate.open()
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        expect(manager.status(for: packageID) == .notDownloaded, "cancelled validation cannot publish Ready")
+        expect(!FileManager.default.fileExists(atPath: readyMarker.path)
+               && !FileManager.default.fileExists(atPath: revisionMarker.path),
+               "cancel during verification leaves no readiness markers")
+
+        ModelManager.testInstallValidation = nil
+        manager.download(packageID)
+        let readyDeadline = Date().addingTimeInterval(25)
+        while manager.status(for: packageID) != .ready, Date() < readyDeadline {
+            if case .failed(let message) = manager.status(for: packageID) {
+                expect(false, "fixture retry failed: \(message)")
+                return
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        expect(manager.status(for: packageID) == .ready, "retry after cancel reaches Ready")
+        expect(FileManager.default.fileExists(atPath: readyMarker.path)
+               && FileManager.default.fileExists(atPath: revisionMarker.path),
+               "Ready commit writes both markers")
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        expect(manager.status(for: packageID) == .ready, "late callbacks cannot reopen the transfer")
+
+        // 5. Existing semantics: cancel after Ready is a no-op; Delete removes the package.
+        manager.cancelDownload(packageID)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        expect(manager.status(for: packageID) == .ready && FileManager.default.fileExists(atPath: readyMarker.path),
+               "cancel after Ready is a no-op")
+        manager.remove(packageID: packageID)
+        expect(!FileManager.default.fileExists(atPath: directory.path),
+               "delete removes the fixture package")
+        print("FIXTURE_DOWNLOAD_OK percent=\(Int(firstFraction * 100)) verify-phase=ok cancel=ok retry=ready delete=ok")
+    }
+
+    static func checkSamplerByteAccounting() {
+        typealias Sampler = SnapshotDownloadTaskSampler
+        let repo = "fixture/hub"
+        let revision = "0123456789abcdef0123456789abcdef01234567"
+        let url = URL(string: "https://cdn.example.test/\(repo)/resolve/\(revision)/model.safetensors")!
+        expect(Sampler.repoPath(from: url, repoID: repo, revision: revision) == "model.safetensors",
+               "repo path is taken before CDN redirect")
+        expect(Sampler.repoPath(from: URL(string: "https://cdn.example.test/blob/abc")!,
+                                repoID: repo, revision: revision) == nil,
+               "CDN blob URLs do not count")
+        expect(Sampler.repoPath(
+            from: URL(string: "https://hub.example.test/other/repo/resolve/\(revision)/model.safetensors")!,
+            repoID: repo, revision: revision) == nil,
+               "another package's tasks are filtered out")
+        expect(Sampler.repoPath(
+            from: URL(string: "https://hub.example.test/\(repo)/resolve/deadbeef/model.safetensors")!,
+            repoID: repo, revision: revision) == nil,
+               "another revision is filtered out")
+        expect(Sampler.transferredBytes(
+            statusCode: 200, contentRange: nil,
+            countOfBytesReceived: 100, countOfBytesExpectedToReceive: 1_000) == 100,
+               "200 counts from zero")
+        expect(Sampler.transferredBytes(
+            statusCode: 206, contentRange: "bytes 500-999/1000",
+            countOfBytesReceived: 100, countOfBytesExpectedToReceive: 500) == 600,
+               "206 offset is confirmed by Content-Range")
+        expect(Sampler.transferredBytes(
+            statusCode: 206, contentRange: nil,
+            countOfBytesReceived: 100, countOfBytesExpectedToReceive: 500) == 100,
+               "206 without Content-Range counts from zero")
+        expect(Sampler.transferredBytes(
+            statusCode: 404, contentRange: nil,
+            countOfBytesReceived: 100, countOfBytesExpectedToReceive: 500) == nil,
+               "error responses never count")
+        expect(Sampler.transferredBytes(
+            statusCode: 200, contentRange: nil,
+            countOfBytesReceived: 2_000, countOfBytesExpectedToReceive: 1_000) == 1_000,
+               "received bytes are capped by the file length")
+    }
+
+    // MARK: - Real Hub progress (opt-in, network)
+
+    /// Downloads the pinned Hy snapshot from the real Hub into an isolated cache and records whether
+    /// the public counter moves before EOF. By default it cancels after two distinct intermediate
+    /// percents; `HY_MT3_REAL_DOWNLOAD_FULL=1` continues to Ready.
+    @MainActor
+    static func checkRealHyProgress(fixture: URL) async throws {
+        let cacheRoot = fixture.appendingPathComponent("real-hy-cache", isDirectory: true)
+        let modelsRoot = fixture.appendingPathComponent("real-hy-models", isDirectory: true)
+        try? FileManager.default.removeItem(at: cacheRoot)
+        try? FileManager.default.removeItem(at: modelsRoot)
+        try FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: modelsRoot, withIntermediateDirectories: true)
+
+        let cache = HubCache(location: .fixed(directory: cacheRoot))
+        ModelManager.testHubClientFactory = { session in
+            HubClient(session: session, cache: cache)
+        }
+        defer { ModelManager.testHubClientFactory = nil }
+
+        let packageID = HyTranslationModel.packageID
+        let manager = ModelManager(catalog: BundledModelCatalog.load(from: Bundle.main), modelsRoot: modelsRoot)
+        let weightURL = modelsRoot.appendingPathComponent(packageID, isDirectory: true)
+            .appendingPathComponent(HyTranslationModel.weightFileName)
+        manager.download(packageID)
+
+        var percents: [Int] = []
+        var lastLogged = -1
+        let started = Date()
+        let deadline = Date().addingTimeInterval(180)
+        while Date() < deadline {
+            let status = manager.status(for: packageID)
+            if let fraction = status.downloadProgress {
+                let percent = Int(fraction * 100)
+                if percent > 0, percent < 100, percent != lastLogged {
+                    lastLogged = percent
+                    percents.append(percent)
+                    let bytes = manager.downloadDiagnostics[packageID]?.receivedBytes ?? 0
+                    print(String(
+                        format: "REAL_HY_PROGRESS t=%.1fs percent=%d bytes=%lld",
+                        Date().timeIntervalSince(started), percent, bytes))
+                }
+            }
+            if case .failed(let message) = status {
+                expect(false, "real Hy download failed early: \(message)")
+                return
+            }
+            let size = (try? weightURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if percents.count >= 2, Int64(size) < HyTranslationModel.weightByteCount { break }
+            if status == .ready { break }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        let sizeAtBreak = (try? weightURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        expect(percents.count >= 2,
+               "real Hy HTTPS must report at least two distinct percents before EOF; got \(percents)")
+        expect(Int64(sizeAtBreak) < HyTranslationModel.weightByteCount,
+               "intermediate percents were observed before the full weight file")
+        print("REAL_HY_PROGRESS_OK percents=\(percents) bytes=\(sizeAtBreak)")
+
+        if ProcessInfo.processInfo.environment["HY_MT3_REAL_DOWNLOAD_FULL"] == "1" {
+            let readyDeadline = Date().addingTimeInterval(1_800)
+            while manager.status(for: packageID) != .ready, Date() < readyDeadline {
+                if case .failed(let message) = manager.status(for: packageID) {
+                    expect(false, "real Hy full download failed: \(message)")
+                    return
+                }
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            expect(manager.status(for: packageID) == .ready, "real Hy download reaches Ready")
+            print("REAL_HY_FULL_OK")
+            return
+        }
+
+        manager.cancelDownload(packageID)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        expect(manager.status(for: packageID) == .notDownloaded, "real Hy cancel → not downloaded")
+        let directory = modelsRoot.appendingPathComponent(packageID, isDirectory: true)
+        expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent(".ready").path),
+               "real Hy cancel leaves no .ready marker")
+        expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent(".hub-revision").path),
+               "real Hy cancel leaves no .hub-revision marker")
+        print("REAL_HY_CANCEL_OK")
+    }
+
     // MARK: - Real download cancel / retry / delete (opt-in, network)
 
     /// Exercises the actual `ModelManager` → Hub loader path: cancel mid-transfer, verify the public
-    /// status is “not downloaded” (not a failure) and no readiness marker appears, retry (resume) to
-    /// Ready, then delete the package. Run only with a fresh `CFFIXED_USER_HOME` so the cache is empty.
+    /// status is “not downloaded” (not a failure) and no readiness marker appears, retry to Ready,
+    /// then delete the package. A retry starts a new attempt; reuse of unfinished weights is not
+    /// promised. Run only with a fresh `CFFIXED_USER_HOME` so the cache is empty.
     @MainActor
     static func checkDownloadCancelRetry(fixture: URL) async throws {
         let root = fixture.appendingPathComponent("download-e2e", isDirectory: true)
@@ -424,7 +1139,7 @@ struct HyTranslationChecks {
         let bytesAfterCancel = directorySize(root.appendingPathComponent(packageID, isDirectory: true))
         print("DOWNLOAD_E2E cancel status=not-downloaded bytes=\(bytesAfterCancel) ready=false")
 
-        // Retry through the same UI path: the Hub client resumes from its incomplete blob.
+        // Retry through the same UI path as a fresh attempt; no partial-weight reuse is assumed.
         manager.download(packageID)
         let deadline = Date().addingTimeInterval(600)
         while manager.status(for: packageID) != .ready, Date() < deadline {
@@ -449,7 +1164,7 @@ struct HyTranslationChecks {
             if Int64(size) == HyTranslationModel.weightByteCount || manager.status(for: packageID).isReady { break }
             try await Task.sleep(nanoseconds: 200_000_000)
         }
-        expect(manager.status(for: packageID).isDownloading,
+        expect(manager.status(for: packageID).isActiveDownload,
                "weight transfer completed while validation is still pending")
         manager.cancelDownload(packageID)
         #if DEBUG
@@ -458,7 +1173,7 @@ struct HyTranslationChecks {
         // Cancel must become visible; then give the cancelled validation time to unwind and attempt
         // (and skip) publication before asserting the markers.
         let settleDeadline = Date().addingTimeInterval(60)
-        while manager.status(for: packageID).isDownloading, Date() < settleDeadline {
+        while manager.status(for: packageID).isActiveDownload, Date() < settleDeadline {
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         try await Task.sleep(nanoseconds: 15_000_000_000)

@@ -879,6 +879,23 @@
         }
       }
     },
+    "error.unsafe_model_path": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refusing a model directory outside this profile"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Каталог модели выходит за пределы этого профиля"
+          }
+        }
+      }
+    },
     "error.not_recording": {
       "extractionState": "stale",
       "localizations": {
@@ -1997,6 +2014,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скачивание %d%%"
+          }
+        }
+      }
+    },
+    "package.downloading_bytes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading… %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачивание… %@"
+          }
+        }
+      }
+    },
+    "package.verifying": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка…"
           }
         }
       }

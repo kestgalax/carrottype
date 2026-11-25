@@ -218,10 +218,26 @@ struct SettingsPackageStatusControls: View {
     }
 
     var body: some View {
-        if let progress = status.downloadProgress {
+        if case .downloading(let transfer) = status {
             // Shared progress controls for Ultra and cleanup packages.
-            ProgressView(value: progress)
-            Text(String(format: L10n.t(prepareLabel ? "package.preparing" : "package.downloading", locale: locale), Int(progress * 100)))
+            if let progress = transfer.fraction {
+                ProgressView(value: progress)
+                Text(String(format: L10n.t(prepareLabel ? "package.preparing" : "package.downloading", locale: locale), Int(progress * 100)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                // No honest denominator: show transferred bytes instead of inventing a percent.
+                ProgressView()
+                Text(String(
+                    format: L10n.t("package.downloading_bytes", locale: locale),
+                    ByteCountFormatter.string(fromByteCount: transfer.receivedBytes, countStyle: .file)
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        } else if case .verifying = status {
+            ProgressView()
+            Text(L10n.t("package.verifying", locale: locale))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -239,7 +255,7 @@ struct SettingsPackageStatusControls: View {
                         models.download(id)
                     }
                 }
-            case .downloading:
+            case .downloading, .verifying:
                 Button(L10n.t("package.cancel", locale: locale)) {
                     models.cancelDownload(id)
                 }
@@ -268,11 +284,19 @@ struct SettingsPackageStatusControls: View {
         switch status {
         case .notDownloaded:
             return L10n.t(prepareLabel ? "package.not_prepared" : "package.not_downloaded", locale: locale)
-        case .downloading(let progress):
+        case .downloading(let transfer):
+            if let progress = transfer.fraction {
+                return String(
+                    format: L10n.t(prepareLabel ? "package.preparing" : "package.downloading", locale: locale),
+                    Int(progress * 100)
+                )
+            }
             return String(
-                format: L10n.t(prepareLabel ? "package.preparing" : "package.downloading", locale: locale),
-                Int(progress * 100)
+                format: L10n.t("package.downloading_bytes", locale: locale),
+                ByteCountFormatter.string(fromByteCount: transfer.receivedBytes, countStyle: .file)
             )
+        case .verifying:
+            return L10n.t("package.verifying", locale: locale)
         case .ready:
             return L10n.t("package.status.ready", locale: locale)
         case .failed(let message):

@@ -13,26 +13,31 @@ enum AppRuntimeFactory {
         let defaults = overrideDefaults ?? UserDefaults.standard
 
         let hubCache: HubCache
-        let downloadClient: HubClient?
+        let hubClientFactory: (@Sendable (URLSession) -> HubClient)?
         if let cacheRoot = profile.hubCacheRoot {
             let cache = HubCache(cacheDirectory: cacheRoot)
             hubCache = cache
-            // Public catalog models never need the user's Hub token or endpoint override.
-            downloadClient = HubClient(
-                host: HubClient.defaultHost,
-                bearerToken: nil,
-                cache: cache
-            )
+            // Each attempt builds its own session; this factory pins that client to the profile
+            // cache and an explicit public host with no user token or endpoint override.
+            hubClientFactory = { session in
+                HubClient(
+                    session: session,
+                    host: HubClient.defaultHost,
+                    userAgent: nil,
+                    bearerToken: nil,
+                    cache: cache
+                )
+            }
         } else {
             hubCache = .default
-            downloadClient = nil
+            hubClientFactory = nil
         }
 
         let modelManager = ModelManager(
             modelsRoot: profile.modelsRoot,
             defaults: defaults,
             hubCache: hubCache,
-            downloadClient: downloadClient
+            hubClientFactory: hubClientFactory
         )
         let permissions = PermissionService(defaults: defaults)
         let hotkey = HotkeyService(

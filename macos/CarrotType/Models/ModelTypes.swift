@@ -5,20 +5,43 @@ enum ModelRole: String, Codable, CaseIterable {
     case cleanup
 }
 
+/// Visible transfer state of an MLX package attempt.
+///
+/// `fraction` stays nil while no honest denominator exists; the UI then shows received bytes
+/// instead of inventing a percentage. It is capped below 1 until the host commits Ready.
+struct PackageDownloadTransfer: Equatable, Sendable {
+    var fraction: Double?
+    var receivedBytes: Int64
+    var totalBytes: Int64?
+}
+
 enum PackageInstallStatus: Equatable {
     case notDownloaded
-    case downloading(progress: Double)
+    case downloading(PackageDownloadTransfer)
+    /// Transfer finished; SHA/size validation is running before readiness is committed.
+    case verifying
     case ready
     case failed(message: String)
     case unavailable(reason: String)
 
-    var downloadProgress: Double? {
-        if case .downloading(let progress) = self { return progress }
+    var downloadTransfer: PackageDownloadTransfer? {
+        if case .downloading(let transfer) = self { return transfer }
         return nil
+    }
+
+    var downloadProgress: Double? {
+        downloadTransfer?.fraction
     }
 
     var isDownloading: Bool {
         if case .downloading = self { return true }
+        return false
+    }
+
+    /// An operation that Cancel must be able to stop: transferring or post-transfer verification.
+    var isActiveDownload: Bool {
+        if case .downloading = self { return true }
+        if case .verifying = self { return true }
         return false
     }
 
