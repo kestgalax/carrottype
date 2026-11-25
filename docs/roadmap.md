@@ -20,7 +20,7 @@ Open: macOS 14 arm64 run, interactive UI/TCC/hotkey/capsule, real download/cance
 
 ### R2 review fixes (2026-11-25)
 
-Independent review returned Request Changes. A separate fix commit keeps the explicit Hy choice's saved companion (Gemma-first fallback), never rewrites `cleanupMode`/override on a temporary fallback, requires `LICENSE.txt`/`NOTICE`, asserts affine quantization, rejects escaping file symlinks, pins BOS/EOS/pad IDs and template markers, and makes Cancel a real forwarded cancellation with resumable Retry and package-only Delete. Real Hub cancel → not-downloaded (no Ready) → retry Ready → delete passed against a fresh cache. The “Рекомендуется для перевода” wording stays per the maintainer's explicit request. New signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R2/CarrotType.app`; the first `Hy-MT3-Debug` artifact is left untouched for the parallel test.
+Independent review returned Request Changes. A separate fix commit keeps the explicit Hy choice's saved companion (Gemma-first fallback), never rewrites `cleanupMode`/override on a temporary fallback, requires `LICENSE.txt`/`NOTICE`, asserts affine quantization, rejects escaping file symlinks, pins BOS/EOS/pad IDs and template markers, and makes Cancel a real forwarded cancellation with resumable Retry and package-only Delete. Real Hub cancel → not-downloaded (no Ready) → retry Ready → delete passed against a fresh cache. The “Рекомендуется для перевода” wording stays per the maintainer's explicit request. Fix commit `80722f2`; new signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R2/CarrotType.app` (host SHA-256 `84191556…55bd`); the first `Hy-MT3-Debug` artifact is left untouched for the parallel test.
 
 ## Motion OS removed (2026-11-17)
 

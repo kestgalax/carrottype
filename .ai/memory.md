@@ -30,8 +30,9 @@ template markers pinned offline. Cancel now forwards to the Hub task and normali
 `-999` cancellation, so the UI reports not-downloaded without a Ready marker; a fresh-cache real run
 cancelled after 3 s (9.6 MB partial), retried to Ready and deleted cleanly. The “Рекомендуется для
 перевода” hint is deliberately retained (explicit user request; role hint, not a quality claim).
-Signed Debug in a new directory `dist/.builds.noindex/Hy-MT3-Debug-R2/`; the first Debug stays
-untouched for parallel testing. No publication/push.
+Fix commit `80722f2`; signed Debug in a new directory `dist/.builds.noindex/Hy-MT3-Debug-R2/`
+(host SHA-256 `84191556…55bd`); the first Debug stays untouched for parallel testing.
+Full evidence: `dist/.builds.noindex/Hy-MT3-Debug-R2/REPORT.md`. No publication/push.
 
 ## Motion OS consumer removed — 2026-11-17
 
