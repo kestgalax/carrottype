@@ -12,8 +12,11 @@ import AppKit
         defer { defaults.removePersistentDomain(forName: identity) }
         defaults.set(true, forKey: "carrottype.didCompleteFirstRun")
         let temporary = URL(fileURLWithPath: CommandLine.arguments[1])
+        // Isolated fixture root, matching the helper jail derived from the staged identity.
+        let fixtureFolder = "carrottype-" + identity.dropFirst("app.carrottype.macos.".count)
         let modelRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("carrottype/models")
+            .appendingPathComponent(fixtureFolder)
+            .appendingPathComponent("models")
         let state = AppState(modelManager: ModelManager(modelsRoot: modelRoot),
             hotkey: HotkeyService(registersGlobalHotkeys: false),
             usageStats: UsageStatsStore(fileURL: temporary.appendingPathComponent("stats.json")), defaults: defaults)

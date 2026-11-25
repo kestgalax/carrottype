@@ -33,7 +33,7 @@ final class DictationPipeline {
     private let parakeet = ParakeetSTTEngine()
     private let streamingBox = ParakeetStreamingBox()
     private let lightCleanup = LightCleanupEngine()
-    private let qwenCleanup = QwenCleanupEngine()
+    private let qwenCleanup: QwenCleanupEngine
 
     /// True while a live-draft streaming session is accepting audio.
     private(set) var isLiveDraftActive = false
@@ -42,8 +42,9 @@ final class DictationPipeline {
 
     private var parakeetStreaming: ParakeetStreamingEngine { streamingBox.engine }
 
-    init(modelManager: ModelManager) {
+    init(modelManager: ModelManager, profile: RuntimeProfile? = nil) {
         self.modelManager = modelManager
+        self.qwenCleanup = QwenCleanupEngine(profile: profile)
     }
 
     func snapshotConfiguration() -> DictationPipelineConfiguration {

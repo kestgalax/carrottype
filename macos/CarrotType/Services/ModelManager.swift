@@ -1,4 +1,5 @@
 import Foundation
+import HuggingFace
 
 @MainActor
 final class ModelManager: ObservableObject {
@@ -10,6 +11,15 @@ final class ModelManager: ObservableObject {
 
     private let fileManager: FileManager
     private let modelsRoot: URL
+    /// One defaults instance for selection/migration. The real app passes the profile's
+    /// bundle-scoped domain; test fixtures pass a temporary suite.
+    private let defaults: UserDefaults
+    /// One Hub cache used for download, progress estimation and cache clearing. Isolated
+    /// profiles pin a fixed directory; production keeps the SDK's environment-based default.
+    private let hubCache: HubCache
+    /// Explicit client for isolated profiles (fixed cache, no user token). Production uses the
+    /// SDK default client to preserve the existing environment/token behavior.
+    private let downloadClient: HubClient?
     private var snapshotTasks: [String: Task<Void, Never>] = [:]
     /// Per-package download generation: a superseded/cancelled task cannot publish or clear state.
     private var downloadGenerations: [String: UUID] = [:]
@@ -18,11 +28,17 @@ final class ModelManager: ObservableObject {
     init(
         catalog: ModelCatalogFile = BundledModelCatalog.load(),
         fileManager: FileManager = .default,
-        modelsRoot: URL? = nil
+        modelsRoot: URL? = nil,
+        defaults: UserDefaults = .standard,
+        hubCache: HubCache? = nil,
+        downloadClient: HubClient? = nil
     ) {
         self.catalog = catalog
         self.fileManager = fileManager
         self.selectedSTTPackageID = BundledModelCatalog.recommendedSTTID
+        self.defaults = defaults
+        self.hubCache = hubCache ?? .default
+        self.downloadClient = downloadClient
 
         let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
@@ -102,7 +118,7 @@ final class ModelManager: ObservableObject {
             return packageID == selectedSTTPackageID
         case .cleanup:
             if cleanupMode.requiredPackageID == packageID { return true }
-            return TransformBindingsStore.referencedCleanupPackageIDs().contains(packageID)
+            return TransformBindingsStore.referencedCleanupPackageIDs(defaults: defaults).contains(packageID)
         }
     }
 
@@ -160,7 +176,7 @@ final class ModelManager: ObservableObject {
             return
         }
         selectedSTTPackageID = packageID
-        UserDefaults.standard.set(packageID, forKey: Keys.selectedSTT)
+        defaults.set(packageID, forKey: Keys.selectedSTT)
         lastError = nil
     }
 
@@ -466,12 +482,13 @@ final class ModelManager: ObservableObject {
                 }
             }
 
-            let progressPump = Task.detached {
+            let progressPump = Task.detached { [hubCache] in
                 while !Task.isCancelled {
                     let estimated = ModelManager.estimateMLXProgress(
                         repoID: repoID,
                         destination: destination,
-                        expectedBytes: expectedBytes
+                        expectedBytes: expectedBytes,
+                        hubCache: hubCache
                     )
                     report(estimated)
                     try? await Task.sleep(nanoseconds: 200_000_000)
@@ -493,6 +510,7 @@ final class ModelManager: ObservableObject {
                     repoID: repoID,
                     to: destination,
                     revision: pinnedRevision,
+                    client: downloadClient,
                     onProgress: { fraction in
                         // Same hop as Parakeet; ignore broken Hub 0% samples.
                         if fraction > 0.01 {
@@ -543,19 +561,21 @@ final class ModelManager: ObservableObject {
     nonisolated private static func estimateMLXProgress(
         repoID: String,
         destination: URL,
-        expectedBytes: Int64
+        expectedBytes: Int64,
+        hubCache: HubCache
     ) -> Double {
         let fm = FileManager.default
         let destBytes = directorySizeNonisolated(at: destination, fileManager: fm) ?? 0
-        let hubBytes = hubCacheBytes(forRepoID: repoID)
+        let hubBytes = hubCacheBytes(forRepoID: repoID, cache: hubCache)
         let bytes = max(destBytes, hubBytes)
         guard bytes > 0, expectedBytes > 0 else { return 0 }
         return min(0.99, Double(bytes) / Double(expectedBytes))
     }
 
-    /// Bytes already present under `~/.cache/huggingface/hub/models--org--name` (HubClient default cache).
-    nonisolated private static func hubCacheBytes(forRepoID repoID: String) -> Int64 {
-        guard let dir = hubCacheDirectory(forRepoID: repoID) else { return 0 }
+    /// Bytes already present in this profile's Hub cache for the repository.
+    nonisolated private static func hubCacheBytes(forRepoID repoID: String, cache: HubCache) -> Int64 {
+        guard let id = Repo.ID(rawValue: repoID) else { return 0 }
+        let dir = cache.repoDirectory(repo: id, kind: .model)
         return directorySizeNonisolated(at: dir, fileManager: .default) ?? 0
     }
 
@@ -646,7 +666,8 @@ final class ModelManager: ObservableObject {
             let fallback = firstReadyCleanupMode(excludingPackageID: package.id) ?? .smart
             TransformBindingsStore.remapCleanupMode(
                 removingPackageID: package.id,
-                fallback: fallback
+                fallback: fallback,
+                defaults: defaults
             )
         }
     }
@@ -676,33 +697,11 @@ final class ModelManager: ObservableObject {
         var urls: [URL] = []
         let repos = catalog.packages.compactMap(\.hubRepoID) + ["FluidInference/parakeet-tdt-0.6b-v3-coreml"]
         for repoID in repos where !repoID.isEmpty && seen.insert(repoID).inserted {
-            if let dir = Self.hubCacheDirectory(forRepoID: repoID) { urls.append(dir) }
-        }
-        return urls
-    }
-
-    /// Existing on-disk hub folder for a repo, if present under default HF cache roots.
-    nonisolated private static func hubCacheDirectory(forRepoID repoID: String) -> URL? {
-        let repoFolder = "models--" + repoID.replacingOccurrences(of: "/", with: "--")
-        var roots: [URL] = [
-            FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent(".cache/huggingface/hub", isDirectory: true),
-        ]
-        if let hfHome = ProcessInfo.processInfo.environment["HF_HOME"], !hfHome.isEmpty {
-            roots.insert(
-                URL(fileURLWithPath: hfHome, isDirectory: true)
-                    .appendingPathComponent("hub", isDirectory: true),
-                at: 0
-            )
-        }
-        let fm = FileManager.default
-        for root in roots {
-            let dir = root.appendingPathComponent(repoFolder, isDirectory: true)
-            if fm.fileExists(atPath: dir.path) {
-                return dir
+            if let id = Repo.ID(rawValue: repoID) {
+                urls.append(hubCache.repoDirectory(repo: id, kind: .model))
             }
         }
-        return nil
+        return urls
     }
 
     private func directorySize(at url: URL) -> Int64? {
@@ -730,8 +729,8 @@ final class ModelManager: ObservableObject {
 
     private func restoreSelection() {
         // The only dictation runtime is Ultra. No download is triggered by migrating this preference.
-        selectedSTTPackageID = DictationModelPolicy.restoreSelection()
-        if let raw = UserDefaults.standard.string(forKey: Keys.cleanupMode),
+        selectedSTTPackageID = DictationModelPolicy.restoreSelection(defaults: defaults)
+        if let raw = defaults.string(forKey: Keys.cleanupMode),
            let mode = CleanupMode(rawValue: raw) {
             if isCleanupPackageReady(for: mode) {
                 cleanupMode = mode
@@ -743,7 +742,7 @@ final class ModelManager: ObservableObject {
     }
 
     func persistCleanupMode() {
-        UserDefaults.standard.set(cleanupMode.rawValue, forKey: Keys.cleanupMode)
+        defaults.set(cleanupMode.rawValue, forKey: Keys.cleanupMode)
     }
 
     private enum Keys {

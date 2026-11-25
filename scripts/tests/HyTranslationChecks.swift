@@ -6,7 +6,7 @@ import Foundation
 ///
 /// Runs against an isolated Debug app copy, an isolated defaults domain and a sandbox
 /// `CFFIXED_USER_HOME`, so no real user preferences, models, clipboard or capsule are touched.
-/// `HY_MT3_MODELS_ROOT` points at the sandbox `…/carrottype/models` directory.
+/// `HY_MT3_MODELS_ROOT` points at the sandbox fixture `Application Support/carrottype-update-test.<name>.<uuid>/models` directory.
 @main
 struct HyTranslationChecks {
     static func expect(_ condition: Bool, _ message: String) {

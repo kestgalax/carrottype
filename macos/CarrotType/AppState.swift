@@ -19,7 +19,10 @@ typealias AppDictationSession = DictationSessionCoordinator<DictationSessionSett
 
 @MainActor
 final class AppState: ObservableObject {
-    let launchAtLogin = LaunchAtLoginService()
+    let launchAtLogin: LaunchAtLoginService
+    /// Startup identity resolved before any service was created. `nil` only in unit fixtures.
+    let profile: RuntimeProfile?
+    private let mediaTemporaryDirectory: URL?
     @Published var menuBarMode: MenuBarMode = .needsSetup {
         didSet {
             updateLevelDecayTimer()
@@ -60,8 +63,8 @@ final class AppState: ObservableObject {
     @Published private(set) var typingSpeedTestDismissRequest: UUID?
     @Published var appLanguage: AppLanguage {
         didSet {
-            UserDefaults.standard.set(appLanguage.rawValue, forKey: AppLanguage.defaultsKey)
-            appLanguage.synchronizeUpdaterPresentationLanguage()
+            setupDefaults.set(appLanguage.rawValue, forKey: AppLanguage.defaultsKey)
+            appLanguage.synchronizeUpdaterPresentationLanguage(defaults: setupDefaults)
         }
     }
     @Published var appTheme: AppTheme {
@@ -91,25 +94,25 @@ final class AppState: ObservableObject {
     /// When true, dictation result stays on the pasteboard after caret paste.
     @Published var retainDictationInClipboard: Bool {
         didSet {
-            UserDefaults.standard.set(retainDictationInClipboard, forKey: Keys.retainClipboard)
+            setupDefaults.set(retainDictationInClipboard, forKey: Keys.retainClipboard)
         }
     }
     /// When true, the dictation hotkey is hold-to-talk (release commits). Default is toggle.
     @Published var pushToTalkEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(pushToTalkEnabled, forKey: Keys.pushToTalk)
+            setupDefaults.set(pushToTalkEnabled, forKey: Keys.pushToTalk)
         }
     }
     /// Show confirmed + volatile draft in the Status Capsule while speaking (ADR-014). Default off.
     @Published var liveDraftEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(liveDraftEnabled, forKey: Keys.liveDraft)
+            setupDefaults.set(liveDraftEnabled, forKey: Keys.liveDraft)
         }
     }
     /// After live-draft stop, optionally re-run offline STT on the session WAV. Default off.
     @Published var offlineSecondPassAfterLiveDraft: Bool {
         didSet {
-            UserDefaults.standard.set(offlineSecondPassAfterLiveDraft, forKey: Keys.offlineSecondPass)
+            setupDefaults.set(offlineSecondPassAfterLiveDraft, forKey: Keys.offlineSecondPass)
         }
     }
     /// Live draft text for the capsule (confirmed = stable colour, volatile = faded tail).
@@ -128,13 +131,13 @@ final class AppState: ObservableObject {
     /// When true, clear input mute for the dictation capture window and restore afterward (ADR-007).
     @Published var unmuteMicDuringDictation: Bool {
         didSet {
-            UserDefaults.standard.set(unmuteMicDuringDictation, forKey: Keys.unmuteDuringDictation)
+            setupDefaults.set(unmuteMicDuringDictation, forKey: Keys.unmuteDuringDictation)
         }
     }
     /// Opt-in local usage counts (ADR-013). Default off — no writes until enabled.
     @Published var statsCollectionEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(statsCollectionEnabled, forKey: Keys.statsCollection)
+            setupDefaults.set(statsCollectionEnabled, forKey: Keys.statsCollection)
         }
     }
     /// Typing speed used only to estimate time saved (not measured).
@@ -145,15 +148,40 @@ final class AppState: ObservableObject {
                 typingSpeedWPM = clamped
                 return
             }
-            UserDefaults.standard.set(clamped, forKey: Keys.typingSpeedWPM)
+            setupDefaults.set(clamped, forKey: Keys.typingSpeedWPM)
         }
     }
     var effectiveLocale: Locale { appLanguage.effectiveLocale }
 
+    /// Visible name of this copy (`CarrotType` or `CarrotType Test`).
+    var displayName: String {
+        if let profile { return profile.displayName }
+        let value = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        return value?.isEmpty == false ? value! : "CarrotType"
+    }
+
+    var isManualTestBuild: Bool { profile?.isManualTest == true }
+
+    /// Manual-test only: register exactly one explicit probe chord (never persisted).
+    @discardableResult
+    func configureManualTestHotkey(_ chord: KeyChord) -> Bool {
+        guard isManualTestBuild else { return false }
+        return hotkey.registerTestHotkey(chord)
+    }
+
+    func clearManualTestHotkey() {
+        hotkey.unregisterTestHotkey()
+    }
+
+    private func handleManualTestHotkey() {
+        guard isManualTestBuild, let binding = transformBindings.first else { return }
+        handleTransformHotkeyPressed(bindingID: binding.id)
+    }
+
     /// Selection-transform bindings (hotkey + kind + model); persisted via HotkeyService.
     var transformBindings: [TransformBinding] { hotkey.transformBindings }
 
-    let updates = AppUpdateService()
+    let updates: AppUpdateService
     private let sessionDependenciesFactory: (@MainActor () -> AppDictationSession.Dependencies)?
     private lazy var session = makeSessionCoordinator()
     private var restoreMuteOnQuit: (() -> Void)?
@@ -194,20 +222,29 @@ final class AppState: ObservableObject {
         audioLevel: AudioLevelMonitor? = nil,
         usageStats: UsageStatsStore? = nil,
         defaults: UserDefaults = .standard,
+        updates: AppUpdateService? = nil,
+        launchAtLogin: LaunchAtLoginService? = nil,
+        profile: RuntimeProfile? = nil,
+        mediaTemporaryDirectory: URL? = nil,
         sessionDependenciesFactory: (@MainActor () -> AppDictationSession.Dependencies)? = nil
     ) {
+        let updates = updates ?? AppUpdateService(defaults: defaults)
+        self.updates = updates
+        self.launchAtLogin = launchAtLogin ?? LaunchAtLoginService()
+        self.profile = profile
+        self.mediaTemporaryDirectory = mediaTemporaryDirectory ?? profile?.temporaryRoot
         let modelManager = modelManager ?? ModelManager()
-        let permissions = permissions ?? PermissionService()
-        let hotkey = hotkey ?? HotkeyService()
-        let audioInput = audioInput ?? AudioInputService()
+        let permissions = permissions ?? PermissionService(defaults: defaults)
+        let hotkey = hotkey ?? HotkeyService(defaults: defaults, registersGlobalHotkeys: profile?.registersGlobalHotkeys ?? true, allowsTestHotkey: profile?.allowsTestHotkey ?? false)
+        let audioInput = audioInput ?? AudioInputService(defaults: defaults)
         let audioLevel = audioLevel ?? AudioLevelMonitor()
         self.modelManager = modelManager
         self.permissions = permissions
         self.hotkey = hotkey
         self.audioInput = audioInput
         self.audioLevel = audioLevel
-        self.pipeline = DictationPipeline(modelManager: modelManager)
-        self.usageStats = usageStats ?? UsageStatsStore()
+        self.pipeline = DictationPipeline(modelManager: modelManager, profile: profile)
+        self.usageStats = usageStats ?? profile.map { UsageStatsStore(fileURL: $0.statsFileURL) } ?? UsageStatsStore()
         self.typingSpeedTest = TypingSpeedTestCoordinator(
             gate: updates.installationGate,
             hotkey: hotkey
@@ -238,7 +275,7 @@ final class AppState: ObservableObject {
         }
 
         NSApplication.shared.appearance = appTheme.appearance
-        appLanguage.synchronizeUpdaterPresentationLanguage()
+        appLanguage.synchronizeUpdaterPresentationLanguage(defaults: setupDefaults)
         _ = session
         statusCapsule.attach(appState: self)
         NotificationCenter.default.addObserver(
@@ -248,6 +285,7 @@ final class AppState: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.restoreMuteOnQuit?()
+                self?.hotkey.unregisterAllOwnedHotkeys()
             }
         }
         NotificationCenter.default.addObserver(
@@ -348,6 +386,9 @@ final class AppState: ObservableObject {
         }
         hotkey.setOnTransformHotkey { [weak self] bindingID in
             self?.handleTransformHotkeyPressed(bindingID: bindingID)
+        }
+        hotkey.setOnTestHotkey { [weak self] in
+            self?.handleManualTestHotkey()
         }
         hotkey.setOnEscapeCancel { [weak self] in
             guard let self else { return }
@@ -1127,7 +1168,7 @@ final class AppState: ObservableObject {
         if let sessionDependenciesFactory {
             dependencies = sessionDependenciesFactory()
         } else {
-            let recorder = AudioRecorder()
+            let recorder = AudioRecorder(temporaryDirectory: mediaTemporaryDirectory)
             let mute = MicMuteController()
             let pipeline = pipeline
             let meter = audioLevel
@@ -1316,6 +1357,8 @@ final class AppState: ObservableObject {
     /// dictation/transform is still active: stop intake, await it, then reply.
     func prepareForQuit() -> NSApplication.TerminateReply {
         requestTypingSpeedTestDismiss()
+        // Only this process's registrations are released, including the manual-test probe.
+        hotkey.unregisterAllOwnedHotkeys()
         if terminationTask != nil { return .terminateLater }
         guard updates.installationGate.isBusy else {
             _ = updates.prepareForTermination()
@@ -1457,7 +1500,7 @@ final class AppState: ObservableObject {
     private func reloadTransformBindingsFromStore() {
         let preferred = preferredTransformCleanupMode()
         let bindings = TransformBindingsStore.load(
-            defaults: .standard,
+            defaults: setupDefaults,
             preferredCleanupMode: preferred
         )
         hotkey.replaceTransformBindings(bindings)

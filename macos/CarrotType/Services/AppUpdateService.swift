@@ -5,24 +5,35 @@ import Sparkle
 @MainActor
 final class AppUpdateService: NSObject, ObservableObject, SPUUpdaterDelegate {
     let installationGate = UpdateInstallationGate()
-    let releaseNotes = ReleaseNotesStore()
+    let releaseNotes: ReleaseNotesStore
+    /// False for the manually shared Test build: no Sparkle controller exists and every entry
+    /// point is a no-op. The installation gate stays available for session/quit coordination.
+    let isAvailable: Bool
     @Published private(set) var canCheckForUpdates = false
     @Published private(set) var automaticallyChecks = false
     @Published private(set) var automaticallyDownloads = false
     @Published private(set) var allowsAutomaticDownloads = false
     @Published private(set) var isWaitingForOperation = false
     @Published private(set) var installsOnQuit = false
-    private var controller: SPUStandardUpdaterController!
+    private var controller: SPUStandardUpdaterController?
 
-    override init() {
+    init(enabled: Bool = true, defaults: UserDefaults = .standard) {
+        isAvailable = enabled
+        releaseNotes = ReleaseNotesStore(defaults: defaults)
         super.init()
         installationGate.onChange = { [weak self] in
             guard let self else { return }
             self.isWaitingForOperation = self.installationGate.isWaiting
         }
-        controller = SPUStandardUpdaterController(
+        guard enabled else {
+            // Never construct SPUStandardUpdaterController for an isolated profile: its init
+            // starts updater scheduling and can touch the shared update state.
+            return
+        }
+        let controller = SPUStandardUpdaterController(
             startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil
         )
+        self.controller = controller
         let updater = controller.updater
         // Do not allow a saved Sparkle preference to re-enable system profiling.
         updater.sendsSystemProfile = false
@@ -34,16 +45,19 @@ final class AppUpdateService: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     func checkForUpdates() {
+        guard isAvailable, let controller else { return }
         NSApp.activate(ignoringOtherApps: true)
         controller.checkForUpdates(nil)
     }
 
     func setAutomaticallyChecks(_ value: Bool) {
-        controller.updater.automaticallyChecksForUpdates = value
+        guard isAvailable else { return }
+        controller?.updater.automaticallyChecksForUpdates = value
     }
 
     func setAutomaticallyDownloads(_ value: Bool) {
-        controller.updater.automaticallyDownloadsUpdates = value
+        guard isAvailable else { return }
+        controller?.updater.automaticallyDownloadsUpdates = value
     }
 
     func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,

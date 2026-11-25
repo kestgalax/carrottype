@@ -19,14 +19,39 @@ func failInvalid() -> Never {
     exit(2)
 }
 
-/// Same layout as `ModelManager.modelsRoot` (ADR-015 path jail).
-func allowedModelsRoot() -> URL {
-    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-    return support
-        .appendingPathComponent("carrottype", isDirectory: true)
-        .appendingPathComponent("models", isDirectory: true)
+/// Profile of the app bundle that contains this helper. Derived independently from the real
+/// executable path, never from stdin or environment. Any mismatch exits before model access.
+let executableURL = URL(fileURLWithPath: CommandLine.arguments.first ?? Bundle.main.executableURL?.path ?? "")
+let helperProfileResolution = RuntimeProfileResolver.resolveHelper(executableURL: executableURL)
+let helperProfile: RuntimeProfile
+switch helperProfileResolution {
+case .resolved(let profile):
+    helperProfile = profile
+case .rejected(let rejection):
+    emit(.failure("runtimeProfileRejected"))
+    FileHandle.standardError.write(Data("CarrotTypeCleanupHelper profile rejected: \(rejection.shortReason)\n".utf8))
+    exit(78)
 }
+
+/// Pin the isolated Hub cache and drop inherited user overrides before any SDK access.
+if helperProfile.flavor.isIsolated {
+    for key in ProcessInfo.processInfo.environment.keys
+    where key.hasPrefix("HF_") || key == "TRANSFORMERS_CACHE" || key == "XDG_CACHE_HOME" {
+        unsetenv(key)
+    }
+    if let cache = helperProfile.hubCacheRoot {
+        setenv("HF_HOME", cache.deletingLastPathComponent().path, 1)
+        setenv("HF_HUB_CACHE", cache.path, 1)
+        setenv("TRANSFORMERS_CACHE", cache.path, 1)
+        setenv("HF_HUB_OFFLINE", "1", 1)
+    }
+    if let temporary = helperProfile.temporaryRoot {
+        setenv("TMPDIR", temporary.path, 1)
+    }
+}
+
+/// Same layout as `ModelManager.modelsRoot` for this profile (ADR-015 path jail).
+func allowedModelsRoot() -> URL { helperProfile.modelsJailRoot }
 
 /// True if `candidate` is the models root or a subdirectory (symlink-resolved, `/`-boundary safe).
 func isAllowedModelDirectory(_ candidate: URL) -> Bool {

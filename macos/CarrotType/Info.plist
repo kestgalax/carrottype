@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>CarrotType</string>
+	<string>$(CARROTTYPE_DISPLAY_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconName</key>
@@ -15,13 +15,15 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>CarrotType</string>
+	<string>$(CARROTTYPE_DISPLAY_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>0.12.0</string>
 	<key>CFBundleVersion</key>
 	<string>37</string>
+	<key>CarrotTypeBuildFlavor</key>
+	<string>$(CARROTTYPE_BUILD_FLAVOR)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
@@ -39,9 +41,9 @@
 	<key>SUEnableSystemProfiling</key>
 	<false/>
 	<key>SUFeedURL</key>
-	<string>https://github.com/kestgalax/carrottype/releases/latest/download/appcast.xml</string>
+	<string>$(CARROTTYPE_FEED_URL)</string>
 	<key>SUPublicEDKey</key>
-	<string>kyWmWPcxx2NbRMhm2mAHgI58bk92VuFyPLd9wG/kaLc=</string>
+	<string>$(CARROTTYPE_PUBLIC_KEY)</string>
 	<key>SURequireSignedFeed</key>
 	<true/>
 	<key>SUSignedFeedFailureExpirationInterval</key>

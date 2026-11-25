@@ -10,24 +10,27 @@ struct CarrotTypeApp: App {
     @StateObject private var appState: AppState
 
     init() {
-        let state: AppState
-        #if DEBUG
-        if let bundleID = Bundle.main.bundleIdentifier,
-           (["app.carrottype.macos.update-test", "app.carrottype.macos.setup-test"].contains(bundleID) || bundleID.hasPrefix("app.carrottype.macos.update-test.")) {
-            // Staging bundles never read/write the real installed-model/statistics directory.
-            let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent(bundleID.replacingOccurrences(of: "app.carrottype.macos.", with: "carrottype-"), isDirectory: true)
-            state = AppState(
-                modelManager: ModelManager(modelsRoot: root.appendingPathComponent("models")),
-                hotkey: HotkeyService(registersGlobalHotkeys: !bundleID.hasSuffix("setup-test")),
-                usageStats: UsageStatsStore(fileURL: root.appendingPathComponent("daily.json"))
-            )
-        } else {
-            state = AppState()
+        // Identity is resolved before any service, defaults read, model scan or hotkey
+        // registration. An inconsistent signed bundle exits here with a short reason.
+        let resolution = RuntimeProfileResolver.resolveApplication(
+            bundleIdentifier: Bundle.main.bundleIdentifier,
+            info: Bundle.main.infoDictionary ?? [:]
+        )
+        let profile: RuntimeProfile
+        switch resolution {
+        case .resolved(let resolved):
+            profile = resolved
+        case .rejected(let rejection):
+            let message = "CarrotType runtime profile rejected: \(rejection.shortReason)\n"
+            FileHandle.standardError.write(Data(message.utf8))
+            exit(78)
         }
-        #else
-        state = AppState()
-        #endif
+
+        if RuntimeProbe.isRequested {
+            RuntimeProbe.run(profile: profile)
+        }
+
+        let state = AppRuntimeFactory.makeState(profile: profile)
         _appState = StateObject(wrappedValue: state)
         applicationDelegate.prepareForQuit = { [weak state] in state?.prepareForQuit() ?? .terminateNow }
     }
@@ -57,7 +60,7 @@ struct CarrotTypeApp: App {
                 )
                 // NSApplication.appearance is the sole theme authority. Combining it with
                 // preferredColorScheme can leave SwiftUI pinned after returning to System.
-                .background(SettingsWindowChromeFix())
+                .background(SettingsWindowChromeFix(title: appState.displayName))
                 // Avoid remounting Settings on language change: that races onDisappear
                 // (clears settingsVisible / mic meter) with onAppear and breaks the meter.
         }
@@ -70,7 +73,15 @@ struct CarrotTypeApp: App {
 /// quiet watchdog restores **only** a missing `.resizable` bit — never rewrite styleMask
 /// every frame (that made the zoom button blink).
 private struct SettingsWindowChromeFix: NSViewRepresentable {
+    let title: String
+
     final class Helper: NSView {
+        let preferredTitle: String
+        init(title: String) {
+            self.preferredTitle = title
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
         private var becomeKeyObserver: NSObjectProtocol?
         private var watchdog: Timer?
         private var configuredWindow: ObjectIdentifier?
@@ -143,8 +154,8 @@ private struct SettingsWindowChromeFix: NSViewRepresentable {
                 window.styleMask = mask
             }
 
-            if window.title != "carrottype" {
-                window.title = "carrottype"
+            if window.title != preferredTitle {
+                window.title = preferredTitle
             }
             if window.minSize != settingsMinSize {
                 window.minSize = settingsMinSize
@@ -184,7 +195,7 @@ private struct SettingsWindowChromeFix: NSViewRepresentable {
         }
     }
 
-    func makeNSView(context: Context) -> NSView { Helper() }
+    func makeNSView(context: Context) -> NSView { Helper(title: title) }
 
     func updateNSView(_ nsView: NSView, context: Context) {
         // Do not mutate NSWindow here — SwiftUI calls this frequently.

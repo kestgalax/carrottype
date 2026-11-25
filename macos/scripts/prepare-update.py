@@ -27,6 +27,8 @@ def validate_metadata(info, previous_build, staging=False):
     if not re.fullmatch(r'[1-9]\d*', build) or int(build) <= previous_build:
         raise ValueError('CFBundleVersion must increase beyond the last stable release')
     bundle_id = info.get('CFBundleIdentifier', '')
+    if bundle_id == 'app.carrottype.macos.manual-test':
+        raise ValueError('Manual-test builds are never update/release assets')
     valid_id = bool(re.fullmatch(r'app\.carrottype\.macos\.update-test(?:\.[a-z0-9-]+)?', bundle_id)) if staging else bundle_id == 'app.carrottype.macos'
     if not valid_id:
         raise ValueError('Unexpected bundle identity (production and staging must be isolated)')

@@ -19,7 +19,7 @@ struct StatusDetailsPane: View {
                         .fontWeight(.semibold)
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("CarrotType")
+                        Text(appState.displayName)
                         Text(appVersionLabel)
                             .font(.caption)
                             .foregroundStyle(.secondary)

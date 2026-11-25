@@ -20,6 +20,12 @@ enum CleanupEngineError: LocalizedError {
 actor QwenCleanupEngine: CleanupEngine {
     /// Wall-clock budget for cold load + generate (helper is killed on timeout).
     private static let timeoutNanoseconds: UInt64 = 120_000_000_000
+    /// Limited environment for isolated builds; nil keeps the production parent environment.
+    private let helperEnvironment: [String: String]?
+
+    init(profile: RuntimeProfile? = nil) {
+        helperEnvironment = profile?.helperEnvironment()
+    }
 
     func formatDictation(text: String, mode: CleanupMode, modelDirectory: URL?, rules: DictationRules) async throws -> String {
         try await run(
@@ -112,7 +118,8 @@ actor QwenCleanupEngine: CleanupEngine {
             data = try await CleanupHelperTransport.run(
                 executable: helperURL,
                 request: requestData,
-                timeout: Double(Self.timeoutNanoseconds) / 1_000_000_000
+                timeout: Double(Self.timeoutNanoseconds) / 1_000_000_000,
+                environment: helperEnvironment
             )
         } catch is CancellationError {
             throw CancellationError()
@@ -143,14 +150,18 @@ actor QwenCleanupEngine: CleanupEngine {
         // Helper exits after each request; nothing resident in the host.
     }
 
+    /// Only the nested helper at the fixed path inside this signed app. A sibling executable next
+    /// to the host (or a path derived from the environment) is never trusted.
     private static func helperExecutableURL() -> URL? {
-        if let url = Bundle.main.url(forAuxiliaryExecutable: "CarrotTypeCleanupHelper") {
-            return url
-        }
-        guard let exec = Bundle.main.executableURL else { return nil }
-        let sibling = exec.deletingLastPathComponent()
+        let bundleURL = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
+        guard bundleURL.pathExtension == "app" else { return nil }
+        let helper = bundleURL
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("MacOS", isDirectory: true)
             .appendingPathComponent("CarrotTypeCleanupHelper", isDirectory: false)
-        return FileManager.default.isExecutableFile(atPath: sibling.path) ? sibling : nil
+            .standardizedFileURL
+        guard FileManager.default.isExecutableFile(atPath: helper.path) else { return nil }
+        return helper
     }
 
 }

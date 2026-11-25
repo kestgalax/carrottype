@@ -11,9 +11,14 @@ enum CleanupHelperTransport {
         executable: URL,
         request: Data,
         timeout: TimeInterval = 120,
-        outputLimit: Int = 4 * 1024 * 1024
+        outputLimit: Int = 4 * 1024 * 1024,
+        environment: [String: String]? = nil
     ) async throws -> Data {
-        let session = HelperProcessSession(executable: executable, outputLimit: outputLimit)
+        let session = HelperProcessSession(
+            executable: executable,
+            outputLimit: outputLimit,
+            environment: environment
+        )
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let data = try await withCheckedThrowingContinuation { continuation in
@@ -45,9 +50,13 @@ private final class HelperProcessSession: @unchecked Sendable {
     private var failure: CleanupHelperTransportError?
     private var response = Data()
 
-    init(executable: URL, outputLimit: Int) {
+    init(executable: URL, outputLimit: Int, environment: [String: String]? = nil) {
         self.outputLimit = outputLimit
         process.executableURL = executable
+        if let environment {
+            // Isolated profiles must not inherit HF endpoints/tokens/user cache overrides.
+            process.environment = environment
+        }
         process.standardInput = input
         process.standardOutput = output
         process.standardError = diagnostic

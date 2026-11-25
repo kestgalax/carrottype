@@ -16,6 +16,8 @@ struct HotkeySettingsRow: View {
             return hotkey.displayString
         case .transformBinding(let id):
             return hotkey.binding(id: id)?.chord.displayString ?? "—"
+        case .manualTestProbe:
+            return hotkey.testChord?.displayString ?? "—"
         }
     }
 
@@ -45,6 +47,8 @@ struct HotkeySettingsRow: View {
                         hotkey.resetToDefault()
                     case .transformBinding(let id):
                         hotkey.resetTransformBindingToDefault(id: id)
+                    case .manualTestProbe:
+                        hotkey.unregisterTestHotkey()
                     }
                 }
             }

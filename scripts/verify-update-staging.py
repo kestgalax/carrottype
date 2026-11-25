@@ -49,6 +49,10 @@ def main():
          '-Wl,-rpath,' + str(framework_parent), source / 'main.m', source / 'SPUCommandLineDriver.m',
          source / 'SPUCommandLineUserDriver.m', '-o', cli])
     sign = [artifact / 'bin/sign_update', '--account', assets.ACCOUNT]
+    # The manual-test Debug plist intentionally has no feed/key. A staging copy gets the public
+    # verification key back (never a private key) so the isolated loopback A/B path stays real.
+    staging_public_key = subprocess.check_output(
+        [artifact / 'bin/generate_keys', '--account', assets.ACCOUNT, '-p'], text=True).strip()
     base = f'http://127.0.0.1:{args.port}'
     source_info = plistlib.loads((args.app / 'Contents/Info.plist').read_bytes())
     target_build = source_info['CFBundleVersion']
@@ -64,6 +68,8 @@ def main():
         info.update(CFBundleIdentifier=staging_id, CFBundleVersion=build,
                     CFBundleShortVersionString=previous_version if label == 'A' else source_info['CFBundleShortVersionString'],
                     CFBundleDisplayName='CarrotType Update Test', SUFeedURL=base + '/good/appcast.xml',
+                    SUPublicEDKey=staging_public_key,
+                    CarrotTypeRuntimeProfile='update-staging',
                     SUEnableAutomaticChecks=False, SUAutomaticallyUpdate=False)
         info_path.write_bytes(plistlib.dumps(info))
         fixture_notes = app / 'Contents/Resources/ReleaseNotes.json'
@@ -129,6 +135,9 @@ def main():
                 checked_info = checked_app / 'Contents/Info.plist'
                 metadata = plistlib.loads(checked_info.read_bytes())
                 metadata['CFBundleIdentifier'] = staging_id + '-' + label
+                metadata['CarrotTypeRuntimeProfile'] = 'update-staging'
+                metadata['SUFeedURL'] = base + '/good/appcast.xml'
+                metadata['SUPublicEDKey'] = staging_public_key
                 checked_info.write_bytes(plistlib.dumps(metadata))
                 run([ROOT / 'macos/scripts/sign-app.sh', checked_app])
             checked_original = (checked_app / 'Contents/MacOS/CarrotType').read_bytes()
@@ -172,7 +181,9 @@ def main():
     info = plistlib.loads(info_path.read_bytes())
     info.update(CFBundleIdentifier=staging_id, CFBundleVersion=previous_build,
                 CFBundleShortVersionString=previous_version,
-                CFBundleDisplayName='CarrotType Update Test', SUFeedURL=base + '/good/appcast.xml')
+                CFBundleDisplayName='CarrotType Update Test', SUFeedURL=base + '/good/appcast.xml',
+                SUPublicEDKey=staging_public_key,
+                CarrotTypeRuntimeProfile='update-staging')
     info_path.write_bytes(plistlib.dumps(info))
     fixture_notes = manual / 'Contents/Resources/ReleaseNotes.json'
     notes_data = json.loads(fixture_notes.read_text())

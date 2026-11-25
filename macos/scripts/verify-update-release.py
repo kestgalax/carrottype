@@ -78,6 +78,8 @@ def main():
         subprocess.run(sign + [str(archive), enclosure.attrib['{' + assets.SPARKLE + '}edSignature']], check=True)
         with zipfile.ZipFile(archive) as zip_file:
             info = plistlib.loads(zip_file.read('CarrotType.app/Contents/Info.plist'))
+        if info.get('CFBundleIdentifier') == 'app.carrottype.macos.manual-test':
+            raise ValueError('Manual-test builds are never release assets')
         actual_version, actual_build = assets.validate_metadata(info, args.previous_build)
         if (version, build) != (actual_version, actual_build):
             raise ValueError('Archive app does not match appcast')

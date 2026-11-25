@@ -3,11 +3,13 @@
 
 Usage:
   python3 scripts/verify-hy-translation-app.py --build-log /tmp/hy-build.log \
-      --models-root "$SANDBOX/Library/Application Support/carrottype/models"
+      --models-root "$SANDBOX/Library/Application Support/carrottype-update-test.hy-mt3.<uuid>/models"
 
 All mutations live in a temporary staging app and a unique defaults domain. The sandbox
 `CFFIXED_USER_HOME` keeps the helper path jail, preferences and UserDefaults away from the
-owner’s real Application Support. No microphone, clipboard, capsule or installed app is touched.
+owner’s real Application Support. Fixture profiles use their own Application Support folder
+(`carrottype-update-test.<name>.<uuid>`), so the helper jail and the host models root agree.
+No microphone, clipboard, capsule or installed app is touched.
 """
 import argparse
 import os
@@ -23,7 +25,7 @@ parser.add_argument('--build-log', type=Path, required=True)
 parser.add_argument('--products', type=Path, default=Path('macos/.derivedData-hymt/Build/Products/Debug'))
 parser.add_argument('--output', type=Path, default=Path('dist/.builds.noindex/Hy-MT3-Checks'))
 parser.add_argument('--models-root', type=Path,
-                    help='Optional sandboxed …/carrottype/models containing cleanup.hy-mt3-1.8b-4bit. '
+                    help='Optional sandboxed …/carrottype-update-test.hy-mt3.<uuid>/models containing cleanup.hy-mt3-1.8b-4bit. '
                          'Without it, catalog/persistence/policy checks still run; snapshot and helper checks are skipped.')
 parser.add_argument('--real', action='store_true', help='Also run real RU→EN / EN→RU through the helper')
 parser.add_argument('--download-e2e', action='store_true',
@@ -80,15 +82,19 @@ with tempfile.TemporaryDirectory(prefix='carrottype-hy-mt3-app-') as directory:
         environment['HY_MT3_DOWNLOAD_E2E'] = '1'
     elif args.models_root is not None:
         models_root = args.models_root.resolve()
-        # The helper's path jail and UserDefaults must share this isolated home; never the real one.
+        # The helper's path jail is derived from the signed fixture identity, not from the
+        # environment: Application Support/carrottype-update-test.<name>.<uuid>/models.
         home = models_root
         for _ in range(4):
             home = home.parent
         real_home = Path.home().resolve()
         if home == real_home or str(home).startswith(str(real_home / 'Library')):
             raise SystemExit(f'Refusing to use the real home for CFFIXED_USER_HOME: {home}')
-        if not (home / 'Library/Application Support/carrottype/models').is_dir():
-            raise SystemExit(f'Expected sandbox home layout under {home}')
+        fixture_component = 'carrottype-' + metadata['CFBundleIdentifier'].removeprefix('app.carrottype.macos.')
+        expected = home / 'Library/Application Support' / fixture_component / 'models'
+        if expected.resolve() != models_root:
+            raise SystemExit(
+                f'Models root must be the isolated fixture path for this staged identity: {expected}')
         environment['HY_MT3_MODELS_ROOT'] = str(models_root)
     else:
         home = Path(directory) / 'home'

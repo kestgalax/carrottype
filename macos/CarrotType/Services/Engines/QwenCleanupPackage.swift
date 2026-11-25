@@ -21,6 +21,7 @@ enum QwenCleanupPackage {
         repoID: String,
         to directory: URL,
         revision: String = "main",
+        client: HubClient? = nil,
         onProgress: (@Sendable (Double) -> Void)? = nil,
         installValidation: ((URL) throws -> Void)? = nil
     ) async throws {
@@ -35,8 +36,11 @@ enum QwenCleanupPackage {
         // Forward cancellation to the detached task: otherwise “Cancel” only hides the status while
         // the transfer completes and writes Ready markers behind the UI’s back.
         let pinnedRevision = revision
+        // Isolated profiles pass an explicit client pinned to their own cache and with no user
+        // token; production keeps HubClient.default (environment-based) behavior.
+        let hubClient = client ?? HubClient.default
         let downloadTask = Task.detached {
-            try await HubClient.default.downloadSnapshot(
+            try await hubClient.downloadSnapshot(
                 of: id,
                 to: directory,
                 revision: pinnedRevision,
