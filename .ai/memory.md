@@ -2,6 +2,23 @@
 
 Project memory lives in repository artifacts — not in chat transcripts.
 
+## Optional Hy-MT3 Translate-only package — 2026-11-25
+
+Maintainer requested a separate test build that can translate a selection with Hy-MT3. Isolated
+branch `kestgalax/hy-mt3-translation` from `5605671`; docs amendment first (`80f3a90`), implementation
+`0f2dfc5`. Narrow ADR-012/018 amendment: one optional `cleanup.hy-mt3-1.8b-4bit` package through the
+existing helper, explicit per-binding `specializedModelID`, never a `CleanupMode`, never Custom,
+dictation, Smart or automatic fallback. `mlx-swift-lm` pinned 3.32.3 (mlx-swift 0.32.3), deployment
+target unchanged at 14.0; one API fix for `Generation.rejectedToolCall`. Helper protocol v4 adds
+`operation`/`targetCode`/`specializedModelID` and exact pinned-directory validation. Install validates
+config/quantization/shard sizes/weight SHA-256 before Ready; relaunch avoids re-hashing 1 GB. Real
+Swift smoke (six fixed synthetic cases) shows correct direction/EOS but retains semantic/gender errors
+(«пропуска»→tickets, «Синий папка», «акт»→report); Gemma is better on 4/6, Qwen3 0.6B clearly worse.
+Greedy is used; Tencent's sampling did not improve the fixed set. Signing: local signed Debug at
+`dist/.builds.noindex/Hy-MT3-Debug/CarrotType.app` only; no version bump, tag, merge, push or
+publication. Open: macOS 14 runtime, interactive UI/TCC/hotkey/capsule, real download/delete, cold
+latency/peak memory, independent review and user quality acceptance. [Spec](docs/specs/tasks/hy-mt3-translation.md).
+
 ## Motion OS consumer removed — 2026-11-17
 
 Maintainer asked to drop Motion OS from the CarrotType repo after 0.12.0 shipped without a demo
