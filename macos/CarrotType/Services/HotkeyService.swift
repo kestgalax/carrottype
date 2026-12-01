@@ -193,7 +193,10 @@ final class HotkeyService: ObservableObject {
     private let hotKeyID = EventHotKeyID(signature: OSType(0x43525450), id: 1) // 'CRTP'
     private let escapeHotKeyID = EventHotKeyID(signature: OSType(0x43525450), id: 2)
 
-    init(defaults: UserDefaults = .standard, registersGlobalHotkeys: Bool = true) {
+    init(
+        defaults: UserDefaults = .standard,
+        registersGlobalHotkeys: Bool = true
+    ) {
         self.defaults = defaults
         self.registersGlobalHotkeys = registersGlobalHotkeys
         let dictation: KeyChord
@@ -265,11 +268,13 @@ final class HotkeyService: ObservableObject {
     /// Hold-to-talk safety net: Carbon `kEventHotKeyReleased` is not always delivered.
     func startPushToTalkReleaseMonitor() {
         stopPushToTalkReleaseMonitor()
-        pttGlobalReleaseMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.keyUp, .flagsChanged]
-        ) { [weak self] event in
-            Task { @MainActor in
-                self?.handlePushToTalkReleaseEvent(event)
+        if registersGlobalHotkeys {
+            pttGlobalReleaseMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.keyUp, .flagsChanged]
+            ) { [weak self] event in
+                Task { @MainActor in
+                    self?.handlePushToTalkReleaseEvent(event)
+                }
             }
         }
         pttLocalReleaseMonitor = NSEvent.addLocalMonitorForEvents(
@@ -397,6 +402,16 @@ final class HotkeyService: ObservableObject {
         apply(.defaultTransform, for: .transformBinding(id))
     }
 
+    /// Release every registration this process owns (quit path).
+    func unregisterAllOwnedHotkeys() {
+        unregisterGlobalHotkey()
+        unregisterEscapeCancelHotkey()
+        if let eventHandler {
+            RemoveEventHandler(eventHandler)
+            self.eventHandler = nil
+        }
+    }
+
     func registerGlobalHotkey() {
         unregisterGlobalHotkey()
         guard registersGlobalHotkeys, !isGlobalHotkeySuspended else { return }
@@ -457,6 +472,7 @@ final class HotkeyService: ObservableObject {
 
     private func registerEscapeCancelHotkey() {
         unregisterEscapeCancelHotkey()
+        guard registersGlobalHotkeys, !isGlobalHotkeySuspended else { return }
         installHandlerIfNeeded()
 
         var ref: EventHotKeyRef?

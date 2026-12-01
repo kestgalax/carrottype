@@ -149,3 +149,25 @@ unmute (ADR-007 unchanged). A dictation or setup trial keeps the device captured
 hot-plug never switches the microphone mid-session. No new engine, model, dependency, network sink
 or distribution change. Tag `v0.12.0` / PR #41; demo/motion companion waived and later removed from
 the repo.
+
+## Current product status (2026-12-01)
+
+**Release 0.13.0 (38)** combines the optional **Hy-MT3** package for “Translate selection”, real
+MLX download progress with a Verifying phase, personal exact dictation replacements that never
+reach the local model, and improved full-row editors for removed words and replacement pairs. The
+Hy package is explicit, optional and Translate-only; it is never a dictation mode or automatic
+fallback, and its translation quality is not guaranteed. The production Release keeps the normal
+bundle ID, profile, stable feed and Sparkle key; the isolated `CarrotType Test` archive is not a
+release asset. **0.12.0 (37)** remains the prior stable release.
+
+## Personal exact dictation replacements — pre-release prototype (2026-11-25)
+
+The local hotkey → STT → formatting → caret loop gains an explicit personal vocabulary: the user
+saves a literal recognized phrase and its exact replacement once (for example an anonymized
+`blue fox → BlueFox`) in Settings → Dictation → Exact controls. Every occurrence in the final
+dictation is replaced deterministically in Off, Light and local-model formatting, including mixed
+RU/EN prose, while code/URL/email/technical ranges and surrounding text stay intact. The feature is
+RAM/session-scoped for matching, stores only the explicitly entered pairs in the existing local
+rules payload, and needs no network, new permission, input monitoring, learning or automatic
+correction. Live draft and selection transforms keep their existing behavior; a phrase is replaced
+in its literal use too, and the UI says how to keep it by editing or removing the pair.

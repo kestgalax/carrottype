@@ -29,6 +29,41 @@ struct SettingsPaneHeading: View {
     }
 }
 
+/// Makes the whole disclosure header row — indicator, label text, trailing metadata and empty space —
+/// one standard button, and keeps the body as a separate sibling. Header stays one keyboard/VoiceOver target.
+struct FullRowDisclosureGroupStyle: DisclosureGroupStyle {
+    let locale: Locale
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.default) { configuration.isExpanded.toggle() }
+            } label: {
+                HStack(alignment: .center, spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .frame(width: 12)
+                        .accessibilityHidden(true)
+                    configuration.label
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(L10n.t(configuration.isExpanded ? "disclosure.expanded" : "disclosure.collapsed",
+                                       locale: locale))
+
+            if configuration.isExpanded {
+                configuration.content
+                    .padding(.leading, 18)
+            }
+        }
+    }
+}
+
 /// One native Form row per setting, keeping its explanation visibly attached.
 struct SettingsToggleRow: View {
     let title: String

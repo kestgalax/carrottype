@@ -56,6 +56,28 @@ actor TypedFailureEngine: CleanupEngine {
         precondition(received == rules)
         print("PASS rules: defaults/corruption, Unicode limit, persistence, prompt constraints, captured value and actual engine dispatch")
 
+        precondition(ExactDictationRules.normalizedWord(" Ну ") == "ну")
+        precondition(ExactDictationRules.normalizedWord("ну-ка") == "ну-ка")
+        precondition(ExactDictationRules.normalizedWord("o’clock") == "o’clock")
+        precondition(ExactDictationRules.normalizedWord("ну эм") == nil)
+        precondition(ExactDictationRules.normalizedWord("слово!") == nil)
+        var legacyRemovedWords = DictationRules()
+        legacyRemovedWords.removedWords = "Ну, ЭМ\nну  ,  "
+        precondition(ExactDictationRules.words(legacyRemovedWords) == ["ну", "эм"])
+        legacyRemovedWords.save(defaults: defaults)
+        precondition(DictationRules.load(defaults: defaults).removedWords == "Ну, ЭМ\nну  ,  ")
+        switch RemovedWordsEditing.adding(" Ну ", to: "") {
+        case .success(let raw): precondition(raw == "ну")
+        case .failure: preconditionFailure("A single whole word must be addable")
+        }
+        precondition(RemovedWordsEditing.adding("НУ", to: "ну") == .failure(.duplicate))
+        precondition(RemovedWordsEditing.adding("ну эм", to: "") == .failure(.invalid))
+        precondition(RemovedWordsEditing.adding("слово!", to: "") == .failure(.invalid))
+        precondition(RemovedWordsEditing.adding(String(repeating: "а", count: 499), to: "ну") == .failure(.length))
+        precondition(RemovedWordsEditing.removing("ну", from: "Ну, эм, ну") == "эм")
+        precondition(RemovedWordsEditing.removing("нет", from: "Ну, эм") == "ну, эм")
+        let thirtyTwo = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя".map(String.init).prefix(32)
+        precondition(RemovedWordsEditing.adding("яя", to: thirtyTwo.joined(separator: ", ")) == .failure(.limit))
         var exact = DictationRules()
         exact.removedWords = "ну, UM\nну"
         exact.lowercase = true; exact.omitFinalPeriod = true
@@ -160,6 +182,298 @@ actor TypedFailureEngine: CleanupEngine {
         precondition(failedStyle.formatting.style == .failed && failedStyle.text == "отчёт")
         print("PASS exact rules: legacy migration, whole words, prose casing, protected literals, terminal punctuation, idempotence, Off/Light/model/fallback/empty and separate style status")
 
+        // Personal replacements: persistence, validation, matching, exact RHS and marker safety.
+        let replacementsJSON: [String: Any] = [
+            "removeFillers": false, "paragraphs": true, "customRules": "keep mine", "removedWords": "ну",
+            "replacements": [
+                ["id": "one", "trigger": " blue  fox ", "replacement": " BlueFox "],
+                ["id": "one", "trigger": "blue\tfox", "replacement": "Duplicate id/key"],
+                ["id": "two", "trigger": "каррот тайп", "replacement": "CarrotType"],
+                ["id": "three", "trigger": "bad\nline", "replacement": "X"],
+                ["id": "four", "trigger": "-bad", "replacement": "X"],
+                ["id": "five", "trigger": "ok", "replacement": 4],
+                ["id": "six"],
+                ["id": "seven", "trigger": "same", "replacement": "same"],
+            ],
+        ]
+        defaults.set(try JSONSerialization.data(withJSONObject: replacementsJSON), forKey: DictationRules.defaultsKey)
+        let rawStoredRules = defaults.data(forKey: DictationRules.defaultsKey)
+        let loadedReplacements = DictationRules.load(defaults: defaults)
+        precondition(defaults.data(forKey: DictationRules.defaultsKey) == rawStoredRules) // Load never rewrites the profile.
+        precondition(!loadedReplacements.removeFillers && loadedReplacements.paragraphs)
+        precondition(loadedReplacements.customRules == "keep mine" && loadedReplacements.removedWords == "ну")
+        precondition(loadedReplacements.replacements.map(\.trigger) == ["blue  fox", "каррот тайп"])
+        precondition(loadedReplacements.replacements.map(\.replacement) == ["BlueFox", "CarrotType"])
+        precondition(Set(loadedReplacements.replacements.map(\.id)).count == 2)
+        var wrongReplacementType: [String: Any] = replacementsJSON
+        wrongReplacementType["replacements"] = "not-an-array"
+        defaults.set(try JSONSerialization.data(withJSONObject: wrongReplacementType), forKey: DictationRules.defaultsKey)
+        let wrongType = DictationRules.load(defaults: defaults)
+        precondition(wrongType.replacements.isEmpty && !wrongType.removeFillers && wrongType.customRules == "keep mine")
+        precondition(DictationReplacementRules.validate(trigger: "same", replacement: "same",
+            existing: [], editingID: nil) == .identical)
+        precondition(DictationReplacementRules.validate(trigger: "blue fox", replacement: "Blue Fox",
+            existing: [], editingID: nil) == nil) // Case-only correction is allowed.
+        precondition(DictationReplacementRules.validate(trigger: "blue\tfox", replacement: "Other",
+            existing: [DictationReplacement(id: "a", trigger: "Blue  Fox", replacement: "X")],
+            editingID: nil) == .duplicate)
+        precondition(DictationReplacementRules.validate(trigger: "‑bad", replacement: "X",
+            existing: [], editingID: nil) == .triggerEdge)
+        precondition(DictationReplacementRules.validate(trigger: "bad\nline", replacement: "X",
+            existing: [], editingID: nil) == .controlCharacters)
+        precondition(DictationReplacementRules.validate(trigger: "bad", replacement: "a\tb",
+            existing: [], editingID: nil) == .controlCharacters)
+        precondition(DictationReplacementRules.validate(
+            trigger: String(repeating: "a", count: DictationReplacementRules.maxTriggerGraphemes),
+            replacement: "x", existing: [], editingID: nil) == nil)
+        precondition(DictationReplacementRules.validate(
+            trigger: String(repeating: "a", count: DictationReplacementRules.maxTriggerGraphemes + 1),
+            replacement: "x", existing: [], editingID: nil) == .triggerTooLong)
+        precondition(DictationReplacementRules.validate(
+            trigger: "ok", replacement: String(repeating: "ж", count: DictationReplacementRules.maxReplacementGraphemes + 1),
+            existing: [], editingID: nil) == .replacementTooLong)
+        let fullList = (0..<DictationReplacementRules.maxPairs).map {
+            DictationReplacement(id: "id-\($0)", trigger: "фраза\($0)", replacement: "value\($0)")
+        }
+        precondition(DictationReplacementRules.validate(trigger: "новая", replacement: "new",
+            existing: fullList, editingID: nil) == .limit)
+        precondition(DictationReplacementRules.validate(trigger: "новая", replacement: "new",
+            existing: fullList, editingID: "id-0") == nil)
+        precondition(DictationReplacementRules.sanitized(fullList + fullList).count == DictationReplacementRules.maxPairs)
+        print("PASS replacement persistence/limits: legacy fields preserved, lossy rows, first duplicate wins, unique ids, edges/control/identical/case-only/limit")
+
+        var pairs = DictationRules()
+        pairs.replacements = [
+            DictationReplacement(id: "p1", trigger: "каррот тайп", replacement: "CarrotType"),
+            DictationReplacement(id: "p2", trigger: "каррот тайп про", replacement: "CarrotType Pro"),
+            DictationReplacement(id: "p3", trigger: "blue fox", replacement: "BlueFox"),
+            DictationReplacement(id: "p4", trigger: "BlueFox", replacement: "BF"),
+            DictationReplacement(id: "p5", trigger: "кафé", replacement: "Café"),
+        ]
+        let acceptance: [(String, String)] = [
+            ("Открой «КАРРОТ ТАЙП» in blue fox!", "Открой «CarrotType» in BlueFox!"),
+            ("каррот тайп про, каррот тайп.", "CarrotType Pro, CarrotType."),
+            ("blue fox и BlueFox", "BlueFox и BF"),
+            ("Каррот тайпа / суперкаррот тайп / каррот тайп2", "Каррот тайпа / суперкаррот тайп / каррот тайп2"),
+            ("Blue-fox / blue, fox / blue fox’s / blue fox_1", "Blue-fox / blue, fox / blue fox’s / blue fox_1"),
+            ("Blue\nfox / blue fox‑kit", "Blue\nfox / blue fox‑kit"),
+            ("blue fox—blue fox", "BlueFox—BlueFox"),
+            ("кафe\u{0301} и café", "Café и café"),
+            ("`blue fox` и blue fox", "`blue fox` и BlueFox"),
+            ("Я буквально сказал «каррот тайп».", "Я буквально сказал «CarrotType»."),
+            ("😀blue fox😀", "😀BlueFox😀"),
+        ]
+        for mode in [CleanupMode.off, .gemma] {
+            for (input, expected) in acceptance {
+                let result = try await DictationFormatting.perform(text: input, mode: mode,
+                    directory: mode.usesMLXHelper ? URL(fileURLWithPath: "/fixture") : nil,
+                    engine: RuleEngine(), lightEngine: LightCleanupEngine(), rules: pairs)
+                precondition(result.text == expected, "\(mode) \(input) → \(result.text), expected \(expected)")
+                precondition(result.formatting.exactRulesApplied)
+                precondition(!result.text.contains("CtExactRepl"))
+            }
+        }
+        for (input, expected) in acceptance.prefix(3) + acceptance.suffix(3) {
+            let result = try await DictationFormatting.perform(text: input, mode: .light,
+                directory: nil, engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: pairs)
+            precondition(result.text == expected, "Light \(input) → \(result.text), expected \(expected)")
+        }
+        let capturedRules = pairs
+        var nextSessionRules = pairs
+        nextSessionRules.replacements[0].replacement = "NextSession"
+        precondition(capturedRules.replacements[0].replacement == "CarrotType") // Session snapshots stay value copies.
+        print("PASS replacement acceptance: mixed RU/EN, case-insensitive graphemes, literal punctuation, declension/word boundaries, newline/hyphen/apostrophe, em dash, protected code, literal use, Off/Light/model")
+
+        var technical = DictationRules()
+        technical.replacements = [DictationReplacement(id: "fox", trigger: "fox", replacement: "F")]
+        let technicalCases: [(String, String)] = [
+            ("Код `fox` и fox.", "Код `fox` и F."),
+            ("Ссылка https://example.com/fox и fox", "Ссылка https://example.com/fox и F"),
+            ("Почта fox@example.com и fox", "Почта fox@example.com и F"),
+            ("Путь foo.fox и fox", "Путь foo.fox и F"),
+            ("```\nfox\n``` и fox", "```\nfox\n``` и F"),
+            ("fox, fox; fox! fox?", "F, F; F! F?"),
+        ]
+        for (input, expected) in technicalCases {
+            for mode in [CleanupMode.off, .gemma] {
+                let result = try await DictationFormatting.perform(text: input, mode: mode,
+                    directory: mode.usesMLXHelper ? URL(fileURLWithPath: "/fixture") : nil,
+                    engine: RuleEngine(), lightEngine: LightCleanupEngine(), rules: technical)
+                precondition(result.text == expected, "\(mode) protected \(input) → \(result.text)")
+            }
+        }
+        var dotted = DictationRules()
+        dotted.replacements = [
+            DictationReplacement(id: "dot", trigger: "foo.bar", replacement: "Baz"),
+            DictationReplacement(id: "underscore", trigger: "foo_bar", replacement: "Underscore"),
+            DictationReplacement(id: "slash", trigger: "foo/bar", replacement: "Slash"),
+            DictationReplacement(id: "type", trigger: "Carrot.Type", replacement: "CT"),
+            DictationReplacement(id: "cyr-dot", trigger: "эй.пи", replacement: "API"),
+            DictationReplacement(id: "phrase", trigger: "foo.bar baz", replacement: "Phrase"),
+        ]
+        let dottedCases: [(String, String)] = [
+            ("see foo.bar here", "see Baz here"),
+            ("foo.bar.", "Baz."),
+            ("foo.bar—foo.bar", "Baz—Baz"),
+            ("see foo_bar here", "see Underscore here"),
+            ("see foo/bar here", "see Slash here"),
+            ("see Carrot.Type here", "see CT here"),
+            ("see эй.пи here", "see API here"),
+            ("see foo.bar baz here", "see Phrase here"),
+            ("see foo.bar. next", "see Baz. next"),
+            ("view https://example.com/foo.bar now", "view https://example.com/foo.bar now"),
+            ("mail user@foo.bar now", "mail user@foo.bar now"),
+            ("`foo.bar`", "`foo.bar`"),
+            ("```\nfoo.bar\n```", "```\nfoo.bar\n```"),
+            ("xfoo.bar", "xfoo.bar"),
+            ("foo.bar.baz", "foo.bar.baz"),
+            ("foo.bar2", "foo.bar2"),
+        ]
+        for (input, expected) in dottedCases {
+            for mode in [CleanupMode.off, .gemma] {
+                let result = try await DictationFormatting.perform(text: input, mode: mode,
+                    directory: mode.usesMLXHelper ? URL(fileURLWithPath: "/fixture") : nil,
+                    engine: RuleEngine(), lightEngine: LightCleanupEngine(), rules: dotted)
+                precondition(result.text == expected, "\(mode) dotted \(input) → \(result.text), expected \(expected)")
+                precondition(!result.text.contains("CtExactRepl"))
+            }
+        }
+        precondition(DictationReplacementRules.validate(trigger: "foo.bar", replacement: "Baz",
+            existing: [], editingID: nil) == nil)
+        precondition(DictationReplacementRules.validate(trigger: "https://example.com/foo.bar", replacement: "X",
+            existing: [], editingID: nil) == .protectedOnly)
+        precondition(DictationReplacementRules.validate(trigger: "write user@example.com now", replacement: "X",
+            existing: [], editingID: nil) == .protectedOnly)
+        precondition(DictationReplacementRules.validate(trigger: "see `code` here", replacement: "X",
+            existing: [], editingID: nil) == .protectedOnly)
+        print("PASS replacement technical forms: standalone/longer-trigger identifiers match by exact or contained technical span; URL/email/code/longer identifiers stay protected; unsupported URL/email/code triggers fail validation visibly")
+
+        var scriptPairs = DictationRules()
+        scriptPairs.replacements = [
+            DictationReplacement(id: "yo", trigger: "ёлка", replacement: "Yolka"),
+            DictationReplacement(id: "sok", trigger: "сок", replacement: "Juice"),
+            DictationReplacement(id: "latin", trigger: "cok", replacement: "Cok"),
+        ]
+        for (input, expected) in [
+            ("ёлка и сок", "Yolka и Juice"),
+            ("елка и сок", "елка и Juice"),
+            ("ёлка и cок", "Yolka и cок"),
+            ("cok и сок", "Cok и Juice"),
+        ] {
+            let result = try await DictationFormatting.perform(text: input, mode: .off, directory: nil,
+                engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: scriptPairs)
+            precondition(result.text == expected, "script \(input) → \(result.text), expected \(expected)")
+        }
+        print("PASS replacement case folding: е≠ё and Cyrillic/Latin confusables stay distinct")
+
+        var literalValue = DictationRules()
+        literalValue.replacements = [DictationReplacement(id: "dollar", trigger: "dollar", replacement: "$1.Path\\x")]
+        let literal = try await DictationFormatting.perform(text: "dollar.", mode: .off, directory: nil,
+            engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: literalValue)
+        precondition(literal.text == "$1.Path\\x.")
+        print("PASS replacement protection: inline/fenced code, URL, email, technical token, punctuation outside kept, literal $/dot/backslash RHS")
+
+        var overlap = DictationRules()
+        overlap.replacements = [
+            DictationReplacement(id: "ab", trigger: "a b", replacement: "AB"),
+            DictationReplacement(id: "bc", trigger: "b c", replacement: "BC"),
+        ]
+        let overlapResult = try await DictationFormatting.perform(text: "a b c a b c", mode: .off, directory: nil,
+            engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: overlap)
+        precondition(overlapResult.text == "AB c AB c")
+        var longest = DictationRules()
+        longest.replacements = [
+            DictationReplacement(id: "short", trigger: "blue fox", replacement: "BlueFox"),
+            DictationReplacement(id: "long", trigger: "blue fox pro", replacement: "BlueFox Pro"),
+        ]
+        let longestResult = try await DictationFormatting.perform(text: "blue fox pro", mode: .off, directory: nil,
+            engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: longest)
+        precondition(longestResult.text == "BlueFox Pro")
+        var cycle = DictationRules()
+        cycle.replacements = [
+            DictationReplacement(id: "a", trigger: "A", replacement: "B"),
+            DictationReplacement(id: "b", trigger: "B", replacement: "A"),
+        ]
+        let cycleResult = try await DictationFormatting.perform(text: "A B", mode: .off, directory: nil,
+            engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: cycle)
+        precondition(cycleResult.text == "B A") // Restored values are never rescanned.
+        var duplicateRules = DictationRules()
+        duplicateRules.replacements = [
+            DictationReplacement(id: "first", trigger: "blue fox", replacement: "First"),
+            DictationReplacement(id: "second", trigger: "Blue  Fox", replacement: "Second"),
+        ]
+        let duplicateResult = try await DictationFormatting.perform(text: "blue fox", mode: .off, directory: nil,
+            engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: duplicateRules)
+        precondition(duplicateResult.text == "First")
+        print("PASS replacement selection: longest at same start, earliest-start overlap, duplicate first wins, one-pass A→B/B→A without chains")
+
+        var casing = DictationRules()
+        casing.lowercase = true; casing.omitFinalPeriod = true
+        casing.replacements = [DictationReplacement(id: "p", trigger: "каррот тайп", replacement: "CarrotType")]
+        let casingResult = try await DictationFormatting.perform(text: "Вижу каррот тайп.", mode: .off, directory: nil,
+            engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: casing)
+        precondition(casingResult.text == "вижу CarrotType")
+        var removalConflict = DictationRules()
+        removalConflict.removedWords = "каррот"
+        removalConflict.replacements = [DictationReplacement(id: "p", trigger: "каррот тайп", replacement: "CarrotType")]
+        let removalResult = try await DictationFormatting.perform(text: "Ну, каррот тайп.", mode: .off, directory: nil,
+            engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: removalConflict)
+        precondition(!removalResult.text.contains("CarrotType"))
+        var tokenSafety = DictationRules()
+        tokenSafety.removedWords = "exact"
+        tokenSafety.replacements = [DictationReplacement(id: "p", trigger: "blue fox", replacement: "BlueFox")]
+        let tokenSafetyResult = try await DictationFormatting.perform(text: "blue fox", mode: .off, directory: nil,
+            engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: tokenSafety)
+        precondition(tokenSafetyResult.text == "BlueFox") // A removed word may not cut the session token.
+        print("PASS replacement order: exact lowercase/final-period surround the literal RHS; explicit word removal wins and cannot cut tokens or restore a removed trigger")
+
+        var styleRules = DictationRules()
+        styleRules.businessStyle = true
+        styleRules.replacements = [DictationReplacement(id: "p", trigger: "blue fox", replacement: "BlueFox")]
+        let echoEngine = RuleEngine()
+        let unchangedStyle = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: echoEngine, lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(unchangedStyle.formatting.style == .unchanged && unchangedStyle.text == "BlueFox")
+        let captured = await echoEngine.source
+        precondition(captured?.contains("CtExactRepl") == true)
+        let receivedRules = await echoEngine.received
+        precondition(receivedRules?.replacements.isEmpty == true)
+        print("PASS replacement model boundary: helper receives tokens and no pair list; business-style comparison uses the same marked representation")
+
+        let corrupting = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: RuleEngine("blue fox"), lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(corrupting.text == "BlueFox" && corrupting.formatting.fallbackReason == .rejected)
+        precondition(corrupting.formatting.actualMode == .light && !corrupting.text.contains("CtExactRepl"))
+        let reordering = try await DictationFormatting.perform(text: "blue fox and blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: RuleEngine("CtExactRepl1.Q and CtExactRepl0.Q"),
+            lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(reordering.text == "BlueFox and BlueFox" && reordering.formatting.fallbackReason == .rejected)
+        let movedIntoCode = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: RuleEngine("`CtExactRepl0.Q`"),
+            lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(movedIntoCode.text == "BlueFox" && movedIntoCode.formatting.fallbackReason == .rejected)
+        let recasedToken = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: RuleEngine("ctexactrepl0.q"),
+            lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(recasedToken.text == "BlueFox" && recasedToken.formatting.fallbackReason == .rejected)
+        let gluedToken = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: RuleEngine("CtExactRepl0.Q.foo"),
+            lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(gluedToken.text == "BlueFox" && gluedToken.formatting.fallbackReason == .rejected)
+        let timedOutWithMarker = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: TypedFailureEngine(.timedOut),
+            lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(timedOutWithMarker.text == "BlueFox")
+        precondition(timedOutWithMarker.formatting.fallbackReason == .timedOut)
+        precondition(timedOutWithMarker.formatting.actualMode == .light)
+        precondition(!timedOutWithMarker.text.contains("CtExactRepl"))
+        let emptyWithMarker = try await DictationFormatting.perform(text: "blue fox", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: RuleEngine(""),
+            lightEngine: LightCleanupEngine(), rules: styleRules)
+        precondition(emptyWithMarker.text == "BlueFox" && emptyWithMarker.formatting.fallbackReason == .rejected)
+        precondition(emptyWithMarker.formatting.actualMode == .light && !emptyWithMarker.text.contains("CtExactRepl"))
+        print("PASS replacement model rejection: dropped/reordered/recased/glued/code-moved markers, timeout and empty output discard the model result to visible Light without marker or pair leakage")
+
         precondition(FormattingBudget.outputLimit(sourceTokens: 800, promptTokens: 1400, contextLimit: 8192) == 1728)
         precondition(FormattingBudget.outputLimit(sourceTokens: 5000, promptTokens: 5600, contextLimit: 8192) == nil)
         precondition(FormattingBudget.outputLimit(sourceTokens: -1, promptTokens: 1, contextLimit: 8192) == nil)
@@ -197,12 +511,19 @@ actor TypedFailureEngine: CleanupEngine {
         print("PASS conservative output guards: missing/changed numbers, negations, question/quote/code/URL loss and introduced Cyrillic")
 
         let request = CleanupHelperRequest(text: "fixture", mode: "smart", modelDirectory: "/fixture",
-            purpose: "dictation", dictationRules: rules)
+            operation: .dictation, dictationRules: rules)
         let decoded = try JSONDecoder().decode(CleanupHelperRequest.self, from: JSONEncoder().encode(request))
-        precondition(decoded.v == 3 && decoded.purpose == "dictation" && decoded.dictationRules == rules && decoded.instructions == nil)
-        let transform = CleanupHelperRequest(text: "fixture", mode: "gemma", modelDirectory: "/fixture", instructions: "Translate")
-        precondition(transform.purpose == "transform" && transform.dictationRules == nil)
-        print("PASS helper contract: explicit purpose/rules distinct from transform instructions")
+        precondition(decoded.v == 4 && decoded.operation == .dictation && decoded.dictationRules == rules && decoded.instructions == nil)
+        let transform = CleanupHelperRequest(text: "fixture", mode: "gemma", modelDirectory: "/fixture",
+            operation: .custom, instructions: "Translate")
+        precondition(transform.operation == .custom && transform.dictationRules == nil)
+        let specialized = CleanupHelperRequest(text: "fixture", mode: HyTranslationModel.packageID,
+            modelDirectory: "/fixture", operation: .translate, targetCode: "ru",
+            specializedModelID: HyTranslationModel.packageID)
+        precondition(specialized.operation == .translate && specialized.targetCode == "ru"
+            && specialized.specializedModelID == HyTranslationModel.packageID)
+        precondition(HyTranslationModel.isAllowedTarget("en") && !HyTranslationModel.isAllowedTarget("xx"))
+        print("PASS helper contract: structured operation/rules, independent transform instructions, bounded translate target")
 
         precondition(AppTheme.load(defaults: defaults) == .system)
         defaults.set("unknown", forKey: AppTheme.defaultsKey)

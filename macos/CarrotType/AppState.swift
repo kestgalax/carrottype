@@ -19,7 +19,10 @@ typealias AppDictationSession = DictationSessionCoordinator<DictationSessionSett
 
 @MainActor
 final class AppState: ObservableObject {
-    let launchAtLogin = LaunchAtLoginService()
+    let launchAtLogin: LaunchAtLoginService
+    /// Startup identity resolved before any service was created. `nil` only in unit fixtures.
+    let profile: RuntimeProfile?
+    private let mediaTemporaryDirectory: URL?
     @Published var menuBarMode: MenuBarMode = .needsSetup {
         didSet {
             updateLevelDecayTimer()
@@ -60,8 +63,8 @@ final class AppState: ObservableObject {
     @Published private(set) var typingSpeedTestDismissRequest: UUID?
     @Published var appLanguage: AppLanguage {
         didSet {
-            UserDefaults.standard.set(appLanguage.rawValue, forKey: AppLanguage.defaultsKey)
-            appLanguage.synchronizeUpdaterPresentationLanguage()
+            setupDefaults.set(appLanguage.rawValue, forKey: AppLanguage.defaultsKey)
+            appLanguage.synchronizeUpdaterPresentationLanguage(defaults: setupDefaults)
         }
     }
     @Published var appTheme: AppTheme {
@@ -91,25 +94,25 @@ final class AppState: ObservableObject {
     /// When true, dictation result stays on the pasteboard after caret paste.
     @Published var retainDictationInClipboard: Bool {
         didSet {
-            UserDefaults.standard.set(retainDictationInClipboard, forKey: Keys.retainClipboard)
+            setupDefaults.set(retainDictationInClipboard, forKey: Keys.retainClipboard)
         }
     }
     /// When true, the dictation hotkey is hold-to-talk (release commits). Default is toggle.
     @Published var pushToTalkEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(pushToTalkEnabled, forKey: Keys.pushToTalk)
+            setupDefaults.set(pushToTalkEnabled, forKey: Keys.pushToTalk)
         }
     }
     /// Show confirmed + volatile draft in the Status Capsule while speaking (ADR-014). Default off.
     @Published var liveDraftEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(liveDraftEnabled, forKey: Keys.liveDraft)
+            setupDefaults.set(liveDraftEnabled, forKey: Keys.liveDraft)
         }
     }
     /// After live-draft stop, optionally re-run offline STT on the session WAV. Default off.
     @Published var offlineSecondPassAfterLiveDraft: Bool {
         didSet {
-            UserDefaults.standard.set(offlineSecondPassAfterLiveDraft, forKey: Keys.offlineSecondPass)
+            setupDefaults.set(offlineSecondPassAfterLiveDraft, forKey: Keys.offlineSecondPass)
         }
     }
     /// Live draft text for the capsule (confirmed = stable colour, volatile = faded tail).
@@ -128,13 +131,13 @@ final class AppState: ObservableObject {
     /// When true, clear input mute for the dictation capture window and restore afterward (ADR-007).
     @Published var unmuteMicDuringDictation: Bool {
         didSet {
-            UserDefaults.standard.set(unmuteMicDuringDictation, forKey: Keys.unmuteDuringDictation)
+            setupDefaults.set(unmuteMicDuringDictation, forKey: Keys.unmuteDuringDictation)
         }
     }
     /// Opt-in local usage counts (ADR-013). Default off — no writes until enabled.
     @Published var statsCollectionEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(statsCollectionEnabled, forKey: Keys.statsCollection)
+            setupDefaults.set(statsCollectionEnabled, forKey: Keys.statsCollection)
         }
     }
     /// Typing speed used only to estimate time saved (not measured).
@@ -145,15 +148,24 @@ final class AppState: ObservableObject {
                 typingSpeedWPM = clamped
                 return
             }
-            UserDefaults.standard.set(clamped, forKey: Keys.typingSpeedWPM)
+            setupDefaults.set(clamped, forKey: Keys.typingSpeedWPM)
         }
     }
     var effectiveLocale: Locale { appLanguage.effectiveLocale }
 
+    /// Visible name of this copy (`CarrotType` or `CarrotType Test`).
+    var displayName: String {
+        if let profile { return profile.displayName }
+        let value = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        return value?.isEmpty == false ? value! : "CarrotType"
+    }
+
+    var isManualTestBuild: Bool { profile?.isManualTest == true }
+
     /// Selection-transform bindings (hotkey + kind + model); persisted via HotkeyService.
     var transformBindings: [TransformBinding] { hotkey.transformBindings }
 
-    let updates = AppUpdateService()
+    let updates: AppUpdateService
     private let sessionDependenciesFactory: (@MainActor () -> AppDictationSession.Dependencies)?
     private lazy var session = makeSessionCoordinator()
     private var restoreMuteOnQuit: (() -> Void)?
@@ -194,20 +206,29 @@ final class AppState: ObservableObject {
         audioLevel: AudioLevelMonitor? = nil,
         usageStats: UsageStatsStore? = nil,
         defaults: UserDefaults = .standard,
+        updates: AppUpdateService? = nil,
+        launchAtLogin: LaunchAtLoginService? = nil,
+        profile: RuntimeProfile? = nil,
+        mediaTemporaryDirectory: URL? = nil,
         sessionDependenciesFactory: (@MainActor () -> AppDictationSession.Dependencies)? = nil
     ) {
+        let updates = updates ?? AppUpdateService(defaults: defaults)
+        self.updates = updates
+        self.launchAtLogin = launchAtLogin ?? LaunchAtLoginService()
+        self.profile = profile
+        self.mediaTemporaryDirectory = mediaTemporaryDirectory ?? profile?.temporaryRoot
         let modelManager = modelManager ?? ModelManager()
-        let permissions = permissions ?? PermissionService()
-        let hotkey = hotkey ?? HotkeyService()
-        let audioInput = audioInput ?? AudioInputService()
+        let permissions = permissions ?? PermissionService(defaults: defaults)
+        let hotkey = hotkey ?? HotkeyService(defaults: defaults, registersGlobalHotkeys: profile?.registersGlobalHotkeys ?? true)
+        let audioInput = audioInput ?? AudioInputService(defaults: defaults)
         let audioLevel = audioLevel ?? AudioLevelMonitor()
         self.modelManager = modelManager
         self.permissions = permissions
         self.hotkey = hotkey
         self.audioInput = audioInput
         self.audioLevel = audioLevel
-        self.pipeline = DictationPipeline(modelManager: modelManager)
-        self.usageStats = usageStats ?? UsageStatsStore()
+        self.pipeline = DictationPipeline(modelManager: modelManager, profile: profile)
+        self.usageStats = usageStats ?? profile.map { UsageStatsStore(fileURL: $0.statsFileURL) } ?? UsageStatsStore()
         self.typingSpeedTest = TypingSpeedTestCoordinator(
             gate: updates.installationGate,
             hotkey: hotkey
@@ -238,7 +259,7 @@ final class AppState: ObservableObject {
         }
 
         NSApplication.shared.appearance = appTheme.appearance
-        appLanguage.synchronizeUpdaterPresentationLanguage()
+        appLanguage.synchronizeUpdaterPresentationLanguage(defaults: setupDefaults)
         _ = session
         statusCapsule.attach(appState: self)
         NotificationCenter.default.addObserver(
@@ -248,6 +269,7 @@ final class AppState: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.restoreMuteOnQuit?()
+                self?.hotkey.unregisterAllOwnedHotkeys()
             }
         }
         NotificationCenter.default.addObserver(
@@ -689,11 +711,70 @@ final class AppState: ObservableObject {
         [.smart, .gemma].filter { modelManager.isCleanupPackageReady(for: $0) }
     }
 
+    /// Ready Translate-only packages (explicit selection only; never fallback).
+    var readyTranslateSpecializedIDs: [String] {
+        modelManager.translateOnlyPackages
+            .filter { modelManager.isTranslatePackageReady(packageID: $0.id) }
+            .map(\.id)
+    }
+
+    var hasAnyTransformModel: Bool {
+        !selectableTransformModes.isEmpty || !readyTranslateSpecializedIDs.isEmpty
+    }
+
     /// Legacy is visible/runnable only for an existing binding already using it.
     func transformModes(for requested: CleanupMode) -> [CleanupMode] {
         var modes = selectableTransformModes
         if requested == .smartPlus, modelManager.isCleanupPackageReady(for: .smartPlus) { modes.append(.smartPlus) }
         return modes
+    }
+
+    /// Picker contents for a binding: general Ready modes, plus Translate-only packages for Translate.
+    func transformChoices(for kind: TransformKind, requested: TransformModelChoice) -> [TransformModelChoice] {
+        var general = transformModes(for: requested.generalMode ?? .smart)
+        if requested.generalMode == .smartPlus, !general.contains(.smartPlus),
+           modelManager.isCleanupPackageReady(for: .smartPlus) {
+            general.append(.smartPlus)
+        }
+        return TransformModelSelection.explicitChoices(
+            kind: kind,
+            requested: requested,
+            readyGeneral: general,
+            readySpecialized: readyTranslateSpecializedIDs
+        )
+    }
+
+    func transformChoiceTitle(_ choice: TransformModelChoice, locale: Locale) -> String {
+        switch choice {
+        case .general(let mode):
+            return mode.title(locale: locale)
+        case .specialized(let packageID):
+            return modelManager.package(id: packageID)?.displayName ?? packageID
+        }
+    }
+
+    func resolveTransformModel(for binding: TransformBinding) -> TransformModelSelection.Resolution {
+        TransformModelSelection.resolve(
+            kind: binding.kind,
+            requested: binding.modelChoice,
+            companion: binding.cleanupMode,
+            readyGeneral: transformModes(for: binding.cleanupMode),
+            readySpecialized: readyTranslateSpecializedIDs
+        )
+    }
+
+    /// Selecting a general model clears any explicit Translate-only choice; selecting a specialized
+    /// package keeps the general mode for the previous fallback behavior.
+    func setTransformModel(for binding: TransformBinding, choice: TransformModelChoice) {
+        var next = binding
+        switch choice {
+        case .general(let mode):
+            next.cleanupMode = mode
+            next.specializedModelID = nil
+        case .specialized(let packageID):
+            next.specializedModelID = packageID
+        }
+        updateTransformBinding(next)
     }
 
     var canAddTransformBinding: Bool {
@@ -732,8 +813,11 @@ final class AppState: ObservableObject {
         guard let index = next.firstIndex(where: { $0.id == binding.id }) else { return }
         var updated = binding
         updated.ensureDistinctLanguages()
-        if !updated.cleanupMode.usesMLXHelper {
-            updated.cleanupMode = preferredTransformCleanupMode()
+        updated.normalizeModelChoice()
+        if let specialized = updated.specializedModelID,
+           let package = modelManager.package(id: specialized),
+           !package.translateOnly {
+            updated.specializedModelID = nil
         }
         next[index] = updated
         hotkey.replaceTransformBindings(next)
@@ -880,24 +964,55 @@ final class AppState: ObservableObject {
         }
 
         guard let mode = TransformModelSelection.resolve(
-            requested: binding.cleanupMode, available: transformModes(for: binding.cleanupMode)
-        ) else {
+            kind: binding.kind,
+            requested: binding.modelChoice,
+            companion: binding.cleanupMode,
+            readyGeneral: transformModes(for: binding.cleanupMode),
+            readySpecialized: readyTranslateSpecializedIDs
+        ).effective else {
             lastSessionError = L10n.t("error.transform_model_missing", locale: locale)
             menuBarMode = .error
             refreshMenuBarMode()
             return
         }
-        if mode != binding.cleanupMode {
+
+        // Persist a general fallback as before, but only when the saved choice itself was general.
+        // An explicit Translate-only choice is never rewritten: neither override nor companion
+        // changes on a temporary fallback (review M1).
+        if TransformModelSelection.shouldAdoptGeneralFallback(
+            requested: binding.modelChoice,
+            effective: mode,
+            currentCompanion: binding.cleanupMode
+        ), let general = mode.generalMode {
             var fixed = binding
-            fixed.cleanupMode = mode
+            fixed.cleanupMode = general
             updateTransformBinding(fixed)
         }
 
-        guard let modelDirectory = modelManager.cleanupModelDirectory(for: mode) else {
-            lastSessionError = L10n.t("error.transform_model_missing", locale: locale)
-            menuBarMode = .error
-            refreshMenuBarMode()
-            return
+        let modelDirectory: URL
+        let helperMode: String
+        let specializedModelID: String?
+        switch mode {
+        case .general(let general):
+            guard let directory = modelManager.cleanupModelDirectory(for: general) else {
+                lastSessionError = L10n.t("error.transform_model_missing", locale: locale)
+                menuBarMode = .error
+                refreshMenuBarMode()
+                return
+            }
+            modelDirectory = directory
+            helperMode = general.rawValue
+            specializedModelID = nil
+        case .specialized(let packageID):
+            guard let directory = modelManager.translationModelDirectory(packageID: packageID) else {
+                lastSessionError = L10n.t("error.transform_model_missing", locale: locale)
+                menuBarMode = .error
+                refreshMenuBarMode()
+                return
+            }
+            modelDirectory = directory
+            helperMode = packageID
+            specializedModelID = packageID
         }
 
         beginTransformPresentation()
@@ -908,8 +1023,10 @@ final class AppState: ObservableObject {
 
         do {
             let selected = try await SelectionTextService.readSelectedText()
-            let instruction: String
+            let instruction: String?
+            let operation: CleanupOperation
             var direction: String?
+            var targetCode: String?
             switch binding.kind {
             case .translate:
                 let uiCode = locale.language.languageCode?.identifier ?? "en"
@@ -924,10 +1041,11 @@ final class AppState: ObservableObject {
                     languageB: binding.languageB,
                     preferredTarget: preferred
                 )
-                instruction = LanguagePairDetector.translateInstruction(
-                    targetCode: flip.targetCode,
-                    uiLocale: locale
-                )
+                targetCode = flip.targetCode
+                instruction = specializedModelID == nil
+                    ? LanguagePairDetector.translateInstruction(targetCode: flip.targetCode, uiLocale: locale)
+                    : nil
+                operation = .translate
                 direction = LanguagePairDetector.directionLabel(
                     sourceCode: flip.sourceCode,
                     targetCode: flip.targetCode
@@ -941,13 +1059,17 @@ final class AppState: ObservableObject {
                     return
                 }
                 instruction = trimmed
+                operation = .custom
             }
 
             let result = try await pipeline.transform(
                 text: selected,
-                mode: mode,
+                mode: helperMode,
                 modelDirectory: modelDirectory,
-                instructions: instruction
+                instructions: instruction,
+                operation: operation,
+                targetCode: specializedModelID == nil ? nil : targetCode,
+                specializedModelID: specializedModelID
             )
             lastSessionError = nil
             menuBarMode = .idle
@@ -1027,7 +1149,7 @@ final class AppState: ObservableObject {
         if let sessionDependenciesFactory {
             dependencies = sessionDependenciesFactory()
         } else {
-            let recorder = AudioRecorder()
+            let recorder = AudioRecorder(temporaryDirectory: mediaTemporaryDirectory)
             let mute = MicMuteController()
             let pipeline = pipeline
             let meter = audioLevel
@@ -1216,6 +1338,8 @@ final class AppState: ObservableObject {
     /// dictation/transform is still active: stop intake, await it, then reply.
     func prepareForQuit() -> NSApplication.TerminateReply {
         requestTypingSpeedTestDismiss()
+        // Only this process's registrations are released, including the manual-test probe.
+        hotkey.unregisterAllOwnedHotkeys()
         if terminationTask != nil { return .terminateLater }
         guard updates.installationGate.isBusy else {
             _ = updates.prepareForTermination()
@@ -1357,7 +1481,7 @@ final class AppState: ObservableObject {
     private func reloadTransformBindingsFromStore() {
         let preferred = preferredTransformCleanupMode()
         let bindings = TransformBindingsStore.load(
-            defaults: .standard,
+            defaults: setupDefaults,
             preferredCleanupMode: preferred
         )
         hotkey.replaceTransformBindings(bindings)

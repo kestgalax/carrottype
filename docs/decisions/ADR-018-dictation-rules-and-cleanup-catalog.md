@@ -30,6 +30,48 @@ Order: remove explicitly listed whole words before model/base processing, then m
 
 Business tone uses its own dictation prompt, retaining fact/intent/question/negative/numeric/code constraints and independent transform instructions. No guarantee of semantic fidelity; fixed plus held-out real-model evaluation gates readiness. Report exact-controls completion separately from model generation, unchanged output and model failure. Tone rewriting rejects both removed and invented question marks; ordinary literal cleanup retains its prior ability to punctuate an unpunctuated spoken question. Use typed non-sensitive failure categories (missing, budget, timeout, incomplete, rejected, other); fallback retains exact controls. No transcript logging, engine/weights/runtime/network/trust changes. Signed Debug and manual/publication gates remain.
 
+### Personal exact replacements (2026-11-25)
+
+Add an ordered, bounded local list of literal pairs to the same `DictationRules` value and
+`carrottype.dictationRules.v1` payload. Absence means an empty list; a malformed new field or a
+single invalid row must not reset the legacy flags, removed words or custom text. Decoding is
+per-element, the first valid pair for a canonical trigger wins, ids are made unique in memory, and
+loading never rewrites the profile. Bounds are 64 pairs, 128 trigger graphemes and 256 replacement
+graphemes; the UI explains overflow instead of truncating input. Edge horizontal whitespace is
+trimmed, empty/multiline/control input is rejected (Tab is allowed inside the trigger), the trigger
+must start and end with a letter or digit, and an exactly identical pair is useless. A case-only
+difference is allowed.
+
+Matching compares NFC + Unicode case folding with a fixed locale by grapheme, without
+transliteration, diacritic stripping, alphabet-confusable mapping or е/ё equivalence. Runs of Tab or
+Unicode Zs (including NBSP) are interchangeable inside a trigger; line breaks are not separators.
+Punctuation is literal. Adjacent boundaries follow the existing exact-word boundary class (letters,
+marks, numbers, underscore, U+0027/U+2019 and U+002D/U+2010/U+2011), while em dashes and outer
+quotes are boundaries. Code and recognized URL/email ranges keep the existing `mapProse` protection.
+A technical identifier span may match only when it is exactly the explicit trigger or is contained
+inside a longer explicit trigger; a longer technical identifier still blocks a shorter trigger
+(`fox` must not alter `foo.fox`). A trigger containing a recognized URL, email or backtick is
+rejected in validation with a clear UI error instead of being saved as a silent no-op.
+Selection is deterministic: earliest start, longest range at that start, used ranges skipped,
+duplicates resolved by the first valid pair, and restored values are never rescanned.
+
+Explicit removed words run first. Personal triggers are then located in the remaining prose and
+represented by session-only technical tokens before Light/model work; the literal replacement value
+never enters that work. Exact case/final-period controls run on the tokenized text, then a one-pass
+slice assembly restores the literal right-hand side. The cleanup helper receives no pair list and
+rejects a request that still carries one. The host verifies the exact token set, order, count,
+boundaries and standalone prose placement; a dropped, duplicated, reordered, case-changed or
+code/URL-moved token discards the whole model result and uses visible Light fallback with the
+`rejected` reason. Markers and user pairs never enter logs, UI, pasteboard, history or statistics.
+A literal occurrence of the same phrase is replaced as well; the UI explains that the pair must be
+removed or edited to keep it.
+
+Off, Light and model paths share this final insertion, so the right-hand side is byte-literal while
+surrounding prose still receives exact controls. A phrase formed after word deletion can match; a
+deleted trigger is not restored. Live draft, Escape draft Copy, Translate/Custom transforms and the
+generic text insertion handler remain on their existing paths. No new engine, package, network sink,
+permission or learning is introduced.
+
 ## Alternatives
 
 - Delete Smart+ record/runtime/files: rejected, breaks existing active selections/bindings and user preservation requirements. Retain a compatibility-only record instead.
@@ -60,3 +102,12 @@ Dictation; General now holds application preferences only. The Ready-only cleanu
 uses the same `ModelManager` path as Models. This is a location/UI change, not a change to the
 decisions above: rules, prompt purpose, persistence keys, models, helper protocol and validation
 are unchanged.
+
+## 2026-11-25 cross-reference — optional Translate-only package
+
+[ADR-012](ADR-012-selection-transform.md) gained a narrow amendment allowing one optional
+Translate-only package (Hy-MT3 1.8B 4-bit) to be selected explicitly for a Translate binding. It
+does **not** enter the offered dictation/formatting catalog or `CleanupMode`: it is never Smart,
+never a dictation fallback, and it is not listed in the dictation/formatting model picker. The
+dictation rationale above — two offered cleanup models, bounded rules, literal-cleanup fidelity —
+is unchanged.

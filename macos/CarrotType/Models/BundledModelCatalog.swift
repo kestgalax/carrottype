@@ -6,6 +6,8 @@ enum BundledModelCatalog {
     static let smartCleanupID = "cleanup.qwen3-0.6b-4bit"
     static let smartPlusCleanupID = "cleanup.qwen3-1.7b-4bit"
     static let gemmaCleanupID = "cleanup.gemma4-e2b-4bit"
+    /// Optional Translate-only package (ADR-012 amendment); never a dictation/formatting mode.
+    static let hyTranslationCleanupID = HyTranslationModel.packageID
 
     static func load(from bundle: Bundle = .main) -> ModelCatalogFile {
         if let url = bundle.url(forResource: "ModelCatalog", withExtension: "json"),
@@ -18,7 +20,7 @@ enum BundledModelCatalog {
     }
 
     static let fallback = ModelCatalogFile(
-        version: 12,
+        version: 13,
         packages: [
             CatalogPackage(
                 id: parakeetUltraSTTID,
@@ -75,6 +77,23 @@ enum BundledModelCatalog {
                 hubRepoID: "mlx-community/gemma-4-e2b-it-4bit",
                 downloadable: true,
                 hubRevision: "238767527555cb75a05732a84dff5d6ba0dd6809"
+            ),
+            CatalogPackage(
+                id: HyTranslationModel.packageID,
+                role: .cleanup,
+                displayName: "Hy-MT3 1.8B",
+                approximateBytes: 1_020_000_000,
+                languagesBlurb: "catalog.blurb.cleanup.hy-mt3-1.8b-4bit",
+                license: "Apache-2.0",
+                recommended: false,
+                downloadURL: "https://huggingface.co/netprojects/Hy-MT3-1.8B-MLX-4bit",
+                runtimeHint: "mlx-lm",
+                hubRepoID: HyTranslationModel.hubRepoID,
+                downloadable: true,
+                hubRevision: HyTranslationModel.revision,
+                translateOnly: true,
+                hubWeightBytes: HyTranslationModel.weightByteCount,
+                hubWeightSHA256: HyTranslationModel.weightSHA256
             ),
         ]
     )

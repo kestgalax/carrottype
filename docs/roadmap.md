@@ -2,13 +2,114 @@
 
 ## Current Status
 
-- Status as of: 2026-11-17 (Europe/Moscow).
+- Status as of: 2026-12-01 (Europe/Moscow).
+- Active work: **stable release 0.13.0 (38)** on `kestgalax/release-0.13.0`, created from published `origin/main` `5605671` and fast-forwarded to combined product commit `b5ac24a` (R7 history + personal replacements). The release includes the optional Hy-MT3 Translate-only package, real MLX download progress with a Verifying phase, personal exact replacements without an LLM, and the improved full-row rule editors. The production Release keeps bundle ID `app.carrottype.macos`, the stable feed and the committed Sparkle public key; the `CarrotType Test` profile/archive is not published. PR, CI, tag and publication are in progress.
 - Released: **0.12.0 (37)**, tag `v0.12.0` / `023242b`, published stable/latest 2026-11-16T21:06:13Z; previous stable **0.11.1 (36)** / `5bc877b`. Accepted application behavior for 0.11.1 stays frozen at `f0cff02`. PR [#41](https://github.com/kestgalax/carrottype/pull/41) merged as `f70a976`.
-- Active work: remove unused Motion OS consumer tooling and refresh the public README / product-intent status for published **0.12.0** (mic priority sheet, typing-speed, live draft). Motion OS is no longer a release gate or dogfood target here.
-- Authorized: none for a new app version. AIDOS stays **private maintainer tooling** — no public cross-promo from CarrotType; schema 2 / `contractVersion: 2` / domain specs remain deferred opt-in.
+- Authorized: the owner directly ordered preparation and publication of the stable combined release on 2026-12-01 (version-specific). AIDOS stays **private maintainer tooling** — no public cross-promo from CarrotType; schema 2 / `contractVersion: 2` / domain specs remain deferred opt-in.
 - Blocked: none.
-- Last verified: published 0.12.0 evidence remains as recorded below; this change is docs/tooling removal only (no Swift).
-- Next action: land the Motion OS removal; then collect feedback on microphone priority/failover. No further implementation stage or version is selected. [Spec](specs/tasks/smart-mic-priority.md), [sheet design](superpowers/specs/2026-11-16-mic-priority-sheet-design.md).
+- Last verified: all production regression scripts, release-notes schema/history, a clean arm64 production Release build and signed DMG/ZIP/appcast are prepared; the Release app launches as production, the Release helper translated RU→EN and EN→RU with Hy-MT3, and Release-optimized replacement checks passed. Interactive GUI/TCC/model-download acceptance is not claimed; full evidence is in [release evidence](release-evidence-v0.13.0.md).
+- Next action: finish PR/CI, publish through the normal draft gate, verify the public DMG/ZIP/appcast anonymously, then collect feedback. Historical mic-priority spec: [Spec](specs/tasks/smart-mic-priority.md), [sheet design](superpowers/specs/2026-11-16-mic-priority-sheet-design.md).
+
+## Isolated manual-test Debug profile (2026-11-25)
+
+Implemented on `kestgalax/debug-profile-isolation` from `9b7bd76` (the plan commit). Ordinary **Debug is now the manually shared `CarrotType Test.app`** with `app.carrottype.macos.manual-test`; **Release keeps the unchanged production identity, feed and Sparkle key**. `macos/Shared/RuntimeProfile.swift` is a pure resolver called as the first operation of `CarrotTypeApp.init`; it maps compile-time flavor to signed plist metadata and fails closed (exit 78, short stderr reason) for missing/unknown IDs, Debug+production, Release+test, marker/feed mismatches and symlinked profile roots. The single startup factory (`RuntimeFactory.swift`) constructs profile-scoped defaults, model/statistics paths, a fixed Hub cache and temp directory, a no-op updater/login client and a hotkey service that registers the user's configured dictation/transform/Escape/PTT chords for manual-test (fixture/update-staging stay silent). The same profile drives the nested helper's jail and environment; the helper derives it from its real executable path, never from stdin/env. The Settings surface shows the Test name, data path and the instruction to quit the working app before using the Test copy's own normal shortcuts.
+
+Verification on the pre-commit tree (source identical to the committed code): arm64 Debug `BUILD SUCCEEDED`; `scripts/verify-debug-isolation.py` **86/86** checks passed on a signed copy, including plist/codesign `--deep --strict`, identity negatives, helper jail/traversal/symlink negatives, inherited-HF rejection and a Release production control. Existing regression scripts (`reg-*.log`) and the Sparkle staging A/B (`PASS available/install-A-to-B/no-new-version`, tampered/corrupt rejected) passed. The isolated artifact is `dist/.builds.noindex/Isolated-Debug-candidate/CarrotType Test.app` (zip SHA-256 `1ec7c162…243c4e`), self-signed `CarrotType Development`, not notarized.
+
+Open: interactive launch with a real home, TCC prompts, microphone capture/caret paste, real helper inference with downloaded weights, and the synthetic neighbouring-data integration remain unverified. The probe/wrapper launches used during verification must not be repeated in the owner's session; run them only in a disposable macOS user/VM. No merge, publication or handoff was performed.
+
+**Hotkey policy update (R5, 2026-11-25).** The owner closes the working CarrotType for the manual trial, so the manually shared Test copy now registers its normal dictation, transform, Escape and PTT chords from its own defaults domain; the separate probe chord and its UI were removed. This is the only isolation relaxation. Fixture and update-staging profiles keep `registersGlobalHotkeys == false`, while the separate bundle ID, defaults, models/cache/support paths, sibling helper jail, and disabled production login/updates remain unchanged.
+
+
+## Optional Hy-MT3 translation experiment (2026-11-25)
+
+Implemented on the isolated branch from `5605671`; implementation commit `0f2dfc5`. One optional Translate-only MLX package for selection translation, reusing the existing `CarrotTypeCleanupHelper`, capsule and source selection. Scope: `mlx-swift-lm` 3.32.3, optional `cleanup.hy-mt3-1.8b-4bit` catalog entry with install-time integrity checks, explicit per-binding `specializedModelID`, helper protocol v4, and UI hints in Models and Text actions. Excluded: dictation/formatting, Smart, Custom, automatic fallback, global mode, new runtime, macOS-minimum bump and any publication.
+
+Verification: helper + host arm64 Debug build, all production regression scripts, `verify-formatting-app.py`, and the new `verify-hy-translation-app.py` (catalog/migration/policy/readiness/negative v4/real RU→EN→RU through the embedded helper). A fixed six-case synthetic comparison shows Hy is fast (~2.1–2.6 s) and small (1.0 GB) but behind Gemma on gender/«passes»/«act»; Qwen3 0.6B is clearly worse at translation. Local signed Debug: `dist/.builds.noindex/Hy-MT3-Debug/CarrotType.app`.
+
+Open: macOS 14 arm64 run, interactive UI/TCC/hotkey/capsule, real download/cancel/delete, cold-cache latency and peak memory, real dictation/Custom on Gemma/Qwen, independent review. The macOS 14 runtime check and user quality acceptance stay open. [ADR-012 amendment](decisions/ADR-012-selection-transform.md), [task spec](specs/tasks/hy-mt3-translation.md).
+
+### R2 review fixes (2026-11-25)
+
+Independent review returned Request Changes. A separate fix commit keeps the explicit Hy choice's saved companion (Gemma-first fallback), never rewrites `cleanupMode`/override on a temporary fallback, requires `LICENSE.txt`/`NOTICE`, asserts affine quantization, rejects escaping file symlinks, pins BOS/EOS/pad IDs and template markers, and makes Cancel a real forwarded cancellation with resumable Retry and package-only Delete. Real Hub cancel → not-downloaded (no Ready) → retry Ready → delete passed against a fresh cache. The “Рекомендуется для перевода” wording was retained at R2 by explicit request; it was removed in R6 after the owner's manual comparison. Fix commit `80722f2`; new signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R2/CarrotType.app` (host SHA-256 `84191556…55bd`); the first `Hy-MT3-Debug` artifact is left untouched for the parallel test.
+
+### R3 ready-commit race fix (2026-11-25)
+
+The R2 re-check approved the Debug and left one Low race: Cancel during the post-download SHA could still publish `.ready`/`.hub-revision`. R3 moves readiness to a single main-actor commit serialized with Cancel, makes validation/hashing cancellation-cooperative, binds publication to a per-package generation, treats Cancel as active-download-only and requires both markers for Ready. The download e2e now cancels exactly during validation and verifies no markers, successful Retry, no-op cancel after commit and Delete. Fix commit `9687e1c`; separate signed Debug: `dist/.builds.noindex/Hy-MT3-Debug-R3/CarrotType.app` (host SHA-256 `1c46dbef…2108`); R1/R2 artifacts stay untouched. No publication/push.
+
+### R4 download progress by real URLSession bytes (2026-11-25)
+
+Implemented on local branch `kestgalax/mlx-download-progress-impl` from R3 `db57155`. On a fresh cache the 1 GB Hy weight stayed at 0 % for ~508 s because the only sources were the aggregate Hub `Progress` and a disk estimate, while `URLSessionDownloadTask` keeps its body in a temporary file until EOF. Each MLX attempt now builds its own foreground `URLSession`/`HubClient` through a factory boundary kept for `debug-profile-isolation` (#9) and samples that session's download tasks every 200 ms: only 200/206, the original repo path before the CDN redirect and the current revision count; a Range offset applies only with a confirmed `Content-Range`; per-file maxima survive a task leaving `allTasks`; verified same-revision files merge by path via max. `ModelManager` takes the maximum of session bytes, aggregate Hub fraction and destination-only disk fallback — never their sum — publishes only changed whole percents, keeps the value monotonic, caps it at 99 % until the Ready commit and shows bytes without a percent when no denominator is honest. Transfer ends in a distinct `.verifying` phase before SHA/size validation; late transfer callbacks are ignored, Cancel stays active through verification, generation invalidation prevents old cleanup from touching a Retry, and an immediate Retry waits for the old writer.
+
+Verification: `--fixture-download` (loopback tree/HEAD/GET, slow body then held) observed 12 %→30 % before EOF with an empty destination, a stable pause, no growth after Cancel, a real `.verifying` phase, cancel during verification, Retry→Ready and Delete; pure sampler cases cover 200/206/`Content-Range`/errors/cap. Real Hy HTTPS (`--real-download-progress`) reported 1 % at 11 350 807 B and 2 % at 20 817 861 B before the weight file existed, then Cancel left no markers. The R3 `--download-e2e`, `verify-setup-formatting.sh`, `verify-ultra-models.sh` and catalog streaming checks were rerun. Qwen/Gemma share this MLX path; Ultra remains on FluidAudio.
+
+Verification state on the final tree: those fixture, real-progress and e2e results belong to the build immediately preceding the last `ModelManager` edit; the final source only has a successful arm64 Debug `build` and the base checks (`HY_MT3_CHECKS_OK` without network phases). The repeat `--download-e2e` on the final tree was interrupted while the harness staged and signed its temporary app, produced no check output and must be rerun in a separate session. Open: after merging #9, pass the profile session/client through the factory, keep the profile destination/cache and rerun the fixture/e2e inside the isolated profile; macOS 14 arm64 and interactive UI/TCC remain manual. No push, publication or production-ID artifact.
+
+### R6 optional Hy without recommendation (2026-11-25)
+
+The owner compared Hy-MT3 with Gemma manually: Gemma is better by meaning. Hy-MT3 1.8B stays in the existing “Перевод” section as an optional model, but the star/“Рекомендуется для перевода” / “Recommended for translation” badge and picker suffix are removed; the RU/EN note now says only that the model is used by “Перевести выделенное”, with no quality claim. The unused localization key and its two UI branches were deleted. Download, explicit selection, no auto-fallback/default, Gemma/Qwen behavior, hotkeys, UserDefaults and both bundle/profile identities are unchanged. Local signed Debug: `dist/.builds.noindex/Manual-Hy-MT3-R6/CarrotType Test.app`; no push, merge or publication.
+
+### R7 full-row disclosure headers (2026-11-25)
+
+Implemented on `kestgalax/debug-profile-isolation` from R6 `13be5a6`. One narrowly applied `FullRowDisclosureGroupStyle` in `Views/AppStyle.swift` replaces the native header hit area in the three inline disclosures: both `TransformBindingEditor` bindings (Text actions), the Dictation model-rules summary, and the formatting trial. The entire header row — chevron, label text, trailing chord/model metadata and empty space — is one standard plain `Button` that toggles the existing binding once; the arrow is decorative and hidden from accessibility, the button keeps the localized label plus a localized expanded/collapsed `accessibilityValue`, and `configuration.content` stays a separate sibling so body fields/buttons and neighbouring rows are outside the hit area. Existing behavior is unchanged: `Set<UUID>` expansion and auto-expand on add, hotkey capture cancellation on collapse/disappear, summary internal state, `$showTrial`, Reset, trial run/cancel, Model/HF/hotkey policy and architecture.
+
+Compile/build only: arm64 Debug `BUILD SUCCEEDED` and signed `dist/.builds.noindex/Manual-Hy-MT3-R7/CarrotType Test.app` (zip SHA-256 `a407b0d0…2cdf3e`), identity `app.carrottype.macos.manual-test`, debug flavor, no `SUFeedURL`/`SUPublicEDKey`, `codesign --verify --deep --strict` valid, self-signed `CarrotType Development`. Owner manual check remains: full-row mouse clicks in both states, body controls/hotkey capture cancellation, keyboard Tab/Space focus, and VoiceOver name/state on macOS 14; comparison to R6 geometry. No app/helper launch, GUI/TCC, Xcode tests, push, merge, tag or publication.
+
+## Personal exact dictation replacements — implementation for review (2026-11-25)
+
+Base: local `main` `5605671c95b881a71a4173573a600b1c59b915cc`; branch
+`kestgalax/exact-dictation-replacements`. Settings → Dictation → Exact controls gains a collapsed
+**Personal replacements (N)** row after removed words with literal add/edit/delete, Return/Save
+commit, Escape/Cancel and immediate delete; reset clears the list and says so. Pairs persist in the
+existing `carrottype.dictationRules.v1` payload, absent means empty, malformed rows are dropped
+per-element without resetting legacy rules, the first canonical duplicate wins, ids are made unique
+in memory, and load never rewrites the profile. Bounds: 64 pairs, 128 trigger graphemes, 256
+replacement graphemes; overflow is explained rather than truncated.
+
+Matching is NFC + fixed-locale Unicode case folding by grapheme, flexible Tab/Zs separators, literal
+punctuation, word boundaries, protected code/URL/email/technical ranges, earliest/longest
+non-overlapping selection and no rescan. Word removal runs first. Triggers become session-only tokens
+before Light/model work and the exact RHS is restored after the case/final-period controls; helper
+requests carry no pair list. A dropped/duplicated/reordered/recased/code-moved token rejects the
+model result to visible Light with `rejected`; tokens and pairs never reach UI/logs/history. Off,
+Light and model paths insert the literal RHS; live draft, Translate/Custom and delivery are
+unchanged. ADR-018 is amended; no new engine, dependency, network sink, permission or version.
+
+Verification on this branch: `scripts/verify-formatting-rules.sh` (persistence/limits, acceptance
+table, protected ranges, overlaps/chains, exact Off/Light/model RHS, token corruption fallback),
+`scripts/verify-formatting-app.py` (actual AppState trial/persistence/edit/delete/reset), setup and
+session-lifecycle regressions, native whole-Settings layout checks, and an arm64 Debug build.
+Independent test/review, real owner pairs and any release decision remain separate.
+
+Review fix (2026-11-25): an explicitly entered technical identifier such as `foo.bar`, `foo_bar` or
+`foo/bar` now matches when the whole protected technical span equals the trigger or is contained in
+a longer explicit trigger; URL/email/inline/fenced code and longer identifiers still block. Triggers
+containing a recognized URL, email or backtick are rejected in validation/UI instead of silently
+never matching. Add/Edit focuses the trigger field, Save has the default Return action and Cancel
+keeps Escape. Regressions also cover е≠ё, Cyrillic/Latin confusables, emoji adjacency, and model
+timeout/empty/recased/glued markers falling back to visible Light without marker leakage.
+
+UI follow-up (2026-11-26): the exact-rules block now uses the same full-header disclosure pattern
+as R7 `kestgalax/debug-profile-isolation`. Chevron, title/count and empty header space toggle the row;
+the body remains a separate sibling so pair editing, Add/Delete, text selection, Return/Escape and the
+trial editor keep their own actions. A native synthetic-hit-test regression covers chevron, label and
+empty space, repeat close and an independent body button; the Text actions pane was not changed.
+
+UI follow-up (2026-11-26): the duplicate inner **Exact controls** heading and its extra row/divider
+are removed; the one model-independent hint remains a secondary caption at the start of the exact
+rules. **Always remove these words** is now a native one-field + **Add** row with Return/click
+addition, focus retention and compact removable chips. Empty, duplicate, multi-word/symbol, 32-word
+and 500-character inputs are rejected visibly. The persisted comma/newline `removedWords` contract,
+old saved lists and removal logic are unchanged. A real anonymized-profile Settings snapshot is
+under `dist/.builds.noindex/RemovedWords-Native-Review/native/settings-dictation-ru-light-exact.png`.
+
+Expanded-sections follow-up (2026-11-26): **Always remove words (N)** and **Personal replacements
+(N)** are independent full-row disclosures that start collapsed even with saved content; both can be
+open together. The pair section exposes Recognized → Insert and + Add immediately, adds on
+click/Return with two valid fields, clears and refocuses the first field, and keeps editing/cancel/
+delete plus the existing validation and saved format. Create/edit drafts survive collapsing or
+switching sections. RU/EN collapsed and expanded screenshots at 720 pt are generated on anonymized
+settings: `dist/.builds.noindex/Sections-Native-Review/rules-fixture/rules-{ru,en}-{collapsed,expanded}.png`.
 
 ## Motion OS removed (2026-11-17)
 

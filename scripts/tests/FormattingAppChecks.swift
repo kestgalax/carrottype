@@ -19,8 +19,32 @@ private struct ThemeReadingView: View {
     }
 }
 
+@MainActor private final class DisclosureProbeState: ObservableObject {
+    @Published var expanded = false
+    @Published var innerPresses = 0
+}
+
+private struct DisclosureProbeView: View {
+    @ObservedObject var state: DisclosureProbeState
+    let locale: Locale
+    var body: some View {
+        DisclosureGroup(isExpanded: $state.expanded) {
+            VStack(alignment: .leading, spacing: 8) {
+                Button("Inner") { state.innerPresses += 1 }
+                Text("Body")
+            }
+        } label: {
+            Text("Header")
+        }
+        .disclosureGroupStyle(FullRowDisclosureGroupStyle(locale: locale))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(8)
+    }
+}
+
 @main struct FormattingAppChecks {
     @MainActor static func main() throws {
+        setvbuf(stdout, nil, _IONBF, 0)
         let nsApp = NSApplication.shared
         nsApp.setActivationPolicy(.prohibited)
         let output = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -46,7 +70,11 @@ private struct ThemeReadingView: View {
             modelManager: ModelManager(modelsRoot: fixture.appendingPathComponent("models")),
             hotkey: HotkeyService(registersGlobalHotkeys: false),
             usageStats: UsageStatsStore(fileURL: fixture.appendingPathComponent("stats.json")),
-            defaults: defaults
+            defaults: defaults,
+            // This harness builds AppState directly, outside AppRuntimeFactory. The staged
+            // fixture bundle has no update feed; an enabled Sparkle controller would show
+            // "Unable to Check For Updates" and block the run until someone clicks OK.
+            updates: AppUpdateService(enabled: false, defaults: defaults)
         )
         precondition(state.modelManager.cleanupMode == .smartPlus)
         precondition(state.modelManager.status(for: BundledModelCatalog.smartPlusCleanupID).isReady)
@@ -79,33 +107,39 @@ private struct ThemeReadingView: View {
         print("PASS actual cleanup engine: independent transform localised-error and dictation typed-failure contracts")
         // Exercise SwiftUI's *observed* scheme in an existing native Settings host,
         // not just the AppKit preference. A nil preference alone missed the reported bug.
-        state.appTheme = .system
-        let systemScheme: ColorScheme = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
-        let reading = ThemeReading()
-        let host = NSHostingView(rootView: VStack {
-            CarrotTypeSettingsView().environmentObject(state).environment(\.locale, state.effectiveLocale)
-            ThemeReadingView(reading: reading)
-        })
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = host
-        func settleTheme() {
-            host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
-        }
-        settleTheme()
-        for theme in [AppTheme.light, .system, .dark, .system, .light, .dark, .system] {
-            state.appTheme = theme
+        // The hosted Settings view also renders model/rule controls; on a headless CI
+        // runner an unordered NSWindow can hang in AppKit layout without a WindowServer.
+        if ProcessInfo.processInfo.environment["CI"] == "true" {
+            print("SKIP native Settings host: headless CI session has no WindowServer")
+        } else {
+            state.appTheme = .system
+            let systemScheme: ColorScheme = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+            let reading = ThemeReading()
+            let host = NSHostingView(rootView: VStack {
+                CarrotTypeSettingsView().environmentObject(state).environment(\.locale, state.effectiveLocale)
+                ThemeReadingView(reading: reading)
+            })
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = host
+            func settleTheme() {
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            }
             settleTheme()
-            let expected: ColorScheme = theme == .system ? systemScheme : (theme == .light ? .light : .dark)
-            precondition(reading.scheme == expected, "SwiftUI did not follow \(theme)")
-            precondition(window.appearance == nil, "Window must inherit the application's appearance")
-            precondition(defaults.string(forKey: AppTheme.defaultsKey) == theme.rawValue)
-            precondition(reading.mounts == 1 && reading.unmounts == 0, "Theme changes must not remount Settings")
+            for theme in [AppTheme.light, .system, .dark, .system, .light, .dark, .system] {
+                state.appTheme = theme
+                settleTheme()
+                let expected: ColorScheme = theme == .system ? systemScheme : (theme == .light ? .light : .dark)
+                precondition(reading.scheme == expected, "SwiftUI did not follow \(theme)")
+                precondition(window.appearance == nil, "Window must inherit the application's appearance")
+                precondition(defaults.string(forKey: AppTheme.defaultsKey) == theme.rawValue)
+                precondition(reading.mounts == 1 && reading.unmounts == 0, "Theme changes must not remount Settings")
+            }
+            precondition(NSApp.appearance == nil)
+            window.contentView = nil
+            print("PASS native Settings host: repeated Light/Dark → System reaches inherited SwiftUI scheme without remount")
         }
-        precondition(NSApp.appearance == nil)
-        window.contentView = nil
-        print("PASS native Settings host: repeated Light/Dark → System reaches inherited SwiftUI scheme without remount")
         var rules = state.dictationRules; rules.customRules = "Keep CarrotType"; state.dictationRules = rules
         precondition(DictationRules.load(defaults: defaults).customRules == "Keep CarrotType")
         let beforeClipboard = NSPasteboard.general.changeCount
@@ -147,8 +181,37 @@ private struct ThemeReadingView: View {
         precondition(state.formattingTrialOutcome?.exactRulesApplied == true)
         precondition(DictationRules.load(defaults: defaults).lowercaseFirstLetter)
         state.clearFormattingTrial()
+        var replacementRules = DictationRules()
+        replacementRules.replacements = [
+            DictationReplacement(id: "p1", trigger: "каррот тайп", replacement: "CarrotType"),
+            DictationReplacement(id: "p2", trigger: "blue fox", replacement: "BlueFox"),
+        ]
+        state.dictationRules = replacementRules
+        precondition(DictationRules.load(defaults: defaults).replacements.count == 2)
+        for mode in [CleanupMode.off, .light, .gemma] {
+            state.modelManager.selectCleanup(mode)
+            state.runFormattingTrial("Ну, каррот тайп в blue fox!")
+            let replacementDeadline = Date().addingTimeInterval(20)
+            while state.isFormattingTrialRunning && Date() < replacementDeadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            }
+            precondition(!state.isFormattingTrialRunning && !state.updates.installationGate.isBusy)
+            precondition(state.formattingTrialResult == "Ну, CarrotType в BlueFox!",
+                           "\(mode) trial → \(state.formattingTrialResult ?? "nil")")
+            precondition(state.formattingTrialOutcome?.exactRulesApplied == true)
+            precondition(!(state.formattingTrialResult ?? "").contains("CtExactRepl"))
+            state.clearFormattingTrial()
+        }
+        var editedRules = state.dictationRules
+        editedRules.replacements[1].replacement = "BF"
+        state.dictationRules = editedRules
+        precondition(DictationRules.load(defaults: defaults).replacements[1].replacement == "BF")
+        editedRules.replacements.removeAll { $0.id == "p1" }
+        state.dictationRules = editedRules
+        precondition(DictationRules.load(defaults: defaults).replacements.map(\.id) == ["p2"])
         state.dictationRules = DictationRules()
-        print("PASS actual first-letter trial: persisted switch, only initial letter changes, rest of case preserved")
+        precondition(DictationRules.load(defaults: defaults).replacements.isEmpty)
+        print("PASS actual replacement trial: Off/Light/model fallback exact RHS, persistence through edit/delete/reset, no marker leakage")
         // Missing/invalid local fixture model must fall back, never publish partial output.
         state.modelManager.selectCleanup(.gemma)
         state.runFormattingTrial("Ну ты и молодец")
@@ -171,5 +234,82 @@ private struct ThemeReadingView: View {
         precondition(state.lastDictationText == nil && NSPasteboard.general.changeCount == beforeClipboard)
         precondition(!FileManager.default.fileExists(atPath: fixture.appendingPathComponent("stats.json").path))
         print("PASS actual trial fallback/cancellation/busy admission; lease survives until task teardown")
+        verifyDisclosureRowInteraction()
+    }
+
+    /// Real hit testing for the shared disclosure style: full header row (chevron, label, empty
+    /// space), repeat close and independent body controls. Skips only where the window server
+    /// cannot deliver synthetic clicks.
+    @MainActor private static func verifyDisclosureRowInteraction() {
+        let state = DisclosureProbeState()
+        let host = NSHostingView(rootView: DisclosureProbeView(state: state, locale: Locale(identifier: "en")))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = window.contentView!.bounds
+        host.autoresizingMask = [.width, .height]
+        if ProcessInfo.processInfo.environment["CI"] == "true" {
+            // GitHub's macOS runner has no logged-in WindowServer session; ordering a
+            // window front can block there and the synthetic clicks cannot be delivered.
+            print("SKIP native disclosure hit testing: headless CI session has no WindowServer")
+            window.orderOut(nil)
+            return
+        }
+        window.orderFrontRegardless()
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+
+        func click(_ x: CGFloat, _ y: CGFloat) {
+            let now = ProcessInfo.processInfo.systemUptime
+            guard let down = NSEvent.mouseEvent(
+                with: .leftMouseDown, location: NSPoint(x: x, y: y), modifierFlags: [],
+                timestamp: now, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1),
+                let up = NSEvent.mouseEvent(
+                    with: .leftMouseUp, location: NSPoint(x: x, y: y), modifierFlags: [],
+                    timestamp: now + 0.01, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: 0)
+            else { return }
+            window.sendEvent(down)
+            window.sendEvent(up)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+        }
+
+        // The padded header is the top row of the 300 pt content area.
+        let headerY: CGFloat = 290
+        state.expanded = false
+        click(100, headerY)
+        guard state.expanded else {
+            print("SKIP native disclosure hit testing: synthetic clicks were not delivered in this environment")
+            window.orderOut(nil)
+            return
+        }
+        for x in [8.0, 100.0, 250.0] { // chevron, label, empty trailing space
+            state.expanded = false
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            click(CGFloat(x), headerY)
+            precondition(state.expanded, "Header click at x=\(x) did not expand")
+        }
+        state.expanded = true
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        var pressedInner = false
+        for y in stride(from: 240.0, through: 270.0, by: 5.0) {
+            state.expanded = true
+            state.innerPresses = 0
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            click(30, CGFloat(y))
+            if state.innerPresses > 0 {
+                pressedInner = true
+                break
+            }
+        }
+        precondition(pressedInner, "Body button was not independently clickable")
+        precondition(state.expanded, "Clicking body content must not toggle the disclosure")
+        state.expanded = true
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        click(100, headerY)
+        precondition(!state.expanded, "Second header click must collapse")
+        print("PASS native disclosure row: chevron/label/empty header hit area, repeat close, independent body button")
+        window.orderOut(nil)
     }
 }

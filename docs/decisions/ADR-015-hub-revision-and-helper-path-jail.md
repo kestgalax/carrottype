@@ -17,7 +17,7 @@ Unsigned GitHub Release DMGs remain allowed (ADR-011). Notarization stays option
 
 1. **Catalog `hubRevision` (optional):** Hub-snapshot cleanup packages may declare a Hugging Face revision (prefer full commit SHA). Downloads pass that revision into `HubClient.downloadSnapshot`. After success the host writes `.hub-revision` under the package directory. Ready checks require the marker to match the catalog pin when a pin is set. Existing Whisper `sha256` policy is unchanged (ADR-003).
 2. **Parakeet / FluidAudio:** No per-file app SHA in this ADR. Integrity for Parakeet remains SPM pin of FluidAudio + HTTPS; residual risk is documented in `docs/security/`.
-3. **Helper path jail:** Before loading weights, the helper resolves `modelDirectory` and accepts it only if it is under `~/Library/Application Support/carrottype/models/` (symlink-resolved, path-boundary safe). Otherwise it emits `modelPathRejected` and exits without inference.
+3. **Helper path jail:** Before loading weights, the helper resolves `modelDirectory` and accepts it only if it is under the *profile's own* models root (symlink-resolved, path-boundary safe). Production keeps `~/Library/Application Support/carrottype/models/`; the manually shared Debug Test copy and fixture bundles derive their root from their signed bundle identity (for example `…/app.carrottype.macos.manual-test/models`). Otherwise it emits `modelPathRejected` and exits without inference.
 4. **Notarization:** Still optional trust polish (`ops/deploy.md`); prep scripts/docs may exist without claiming notarized builds.
 
 ## Alternatives
@@ -30,6 +30,7 @@ Unsigned GitHub Release DMGs remain allowed (ADR-011). Notarization stays option
 
 - Catalog schema gains optional `hubRevision`; bundled JSON version bumps when pins are added.
 - Users with previously downloaded Smart/Gemma packages may need one re-download so `.hub-revision` appears.
+- The helper itself derives its jailed root from the real executable path inside the enclosing signed `.app`; it never takes the root from stdin or environment. Profile-specific metadata is resolved by `macos/Shared/RuntimeProfile.swift` before any model access.
 - Security checklist: `docs/security/secure-coding-checklist.md`, supply chain: `docs/security/supply-chain.md`.
 
 ## Clipboard clarification — 0.3.10 candidate

@@ -33,7 +33,7 @@ final class DictationPipeline {
     private let parakeet = ParakeetSTTEngine()
     private let streamingBox = ParakeetStreamingBox()
     private let lightCleanup = LightCleanupEngine()
-    private let qwenCleanup = QwenCleanupEngine()
+    private let qwenCleanup: QwenCleanupEngine
 
     /// True while a live-draft streaming session is accepting audio.
     private(set) var isLiveDraftActive = false
@@ -42,8 +42,9 @@ final class DictationPipeline {
 
     private var parakeetStreaming: ParakeetStreamingEngine { streamingBox.engine }
 
-    init(modelManager: ModelManager) {
+    init(modelManager: ModelManager, profile: RuntimeProfile? = nil) {
         self.modelManager = modelManager
+        self.qwenCleanup = QwenCleanupEngine(profile: profile)
     }
 
     func snapshotConfiguration() -> DictationPipelineConfiguration {
@@ -177,18 +178,24 @@ final class DictationPipeline {
     /// Selection transform (ADR-012): custom instructions + explicit MLX mode/package.
     func transform(
         text: String,
-        mode: CleanupMode,
+        mode: String,
         modelDirectory: URL,
-        instructions: String
+        instructions: String?,
+        operation: CleanupOperation,
+        targetCode: String? = nil,
+        specializedModelID: String? = nil
     ) async throws -> String {
-        guard mode.usesMLXHelper else {
+        if specializedModelID == nil, CleanupMode(rawValue: mode)?.usesMLXHelper != true {
             throw CleanupEngineError.modelMissing
         }
         return try await qwenCleanup.cleanup(
             text: text,
             mode: mode,
             modelDirectory: modelDirectory,
-            instructions: instructions
+            instructions: instructions,
+            operation: operation,
+            targetCode: targetCode,
+            specializedModelID: specializedModelID
         )
     }
 

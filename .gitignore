@@ -16,6 +16,10 @@ macos/.derivedData/
 *.dSYM.zip
 *.dSYM
 
+# Python bytecode from verification scripts
+__pycache__/
+*.pyc
+
 # Release artifacts
 dist/
 # Local Xcode DerivedData variants (verify, unmute-verify, release, speech, …)

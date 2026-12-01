@@ -6,19 +6,29 @@ import MLXLLM
 import MLXLMCommon
 import Tokenizers
 
-/// MLX cleanup inference for Qwen3 Smart/Smart+ and optional Gemma 4 (ADR-005 / ADR-009 / ADR-010).
+/// MLX cleanup inference for Qwen3 Smart/Smart+ and optional Gemma 4 (ADR-005 / ADR-009 / ADR-010),
+/// plus the optional Translate-only Hy-MT3 package (ADR-012 amendment, 2026-11-25).
 enum QwenCleanupCore {
     #if arch(arm64)
     static func cleanup(
         text: String,
         modelDirectory: URL,
         mode: String,
+        operation: CleanupOperation = .dictation,
         instructions: String? = nil,
+        targetCode: String? = nil,
         rules: DictationRules? = nil
     ) async throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             return ""
+        }
+
+        if operation == .translate, mode == HyTranslationModel.packageID {
+            guard let targetCode, let prompt = HyTranslationModel.prompt(text: trimmed, targetCode: targetCode) else {
+                throw DictationModelFailure.rejected
+            }
+            return try await translateWithHy(prompt: prompt, source: trimmed, modelDirectory: modelDirectory)
         }
 
         let configuration = ModelConfiguration(directory: modelDirectory)
@@ -78,6 +88,7 @@ enum QwenCleanupCore {
                 case .chunk(let text): output += text
                 case .info(let info): completed = info.stopReason == .stop
                 case .toolCall: throw DictationModelFailure.rejected
+                case .rejectedToolCall: throw DictationModelFailure.rejected
                 }
             }
             guard completed else { throw DictationModelFailure.incomplete }
@@ -89,6 +100,60 @@ enum QwenCleanupCore {
             throw DictationModelFailure.rejected
         }
         return result
+    }
+
+    /// Translate-only Hy-MT3 path: no dictation rules, no Qwen thinking, no output "cleanup"
+    /// beyond trimming. Greedy for reproducible local smoke; sampling is evaluated separately.
+    static func translateWithHy(
+        prompt: String,
+        source: String,
+        modelDirectory: URL
+    ) async throws -> String {
+        let configuration = ModelConfiguration(directory: modelDirectory)
+        let container = try await #huggingFaceLoadModelContainer(configuration: configuration)
+        defer {
+            Memory.clearCache()
+        }
+
+        let tokenizer = await container.tokenizer
+        let sourceTokens = tokenizer.encode(text: source).count
+        guard let budget = FormattingBudget.outputLimit(
+            sourceTokens: sourceTokens,
+            promptTokens: tokenizer.encode(text: prompt).count,
+            contextLimit: 8192
+        ) else { throw DictationModelFailure.contextLimit }
+        let maxTokens = min(4096, max(256, budget))
+        // Greedy for reproducible translation and stable local smoke. Tencent's card recommends
+        // temperature 0.7 / top_p 0.6 / top_k 20 / repetition 1.05; a local comparison on the fixed
+        // synthetic set showed no better agreement and more variance/latency, so sampling stays off.
+        let params = GenerateParameters(maxTokens: maxTokens, temperature: 0)
+        let session = ChatSession(container, instructions: nil, generateParameters: params)
+
+        var output = ""
+        var completed = false
+        for try await event in session.streamDetails(to: prompt) {
+            try Task.checkCancellation()
+            switch event {
+            case .chunk(let text): output += text
+            case .info(let info): completed = info.stopReason == .stop
+            case .toolCall, .rejectedToolCall: throw DictationModelFailure.rejected
+            }
+        }
+        guard completed else { throw DictationModelFailure.incomplete }
+        let result = sanitizeTranslation(output)
+        guard !result.isEmpty, !result.contains("<｜hy_") else {
+            throw DictationModelFailure.rejected
+        }
+        return result
+    }
+
+    /// Trim wrappers only; never apply Qwen markdown/quote rules to a translation.
+    static func sanitizeTranslation(_ text: String) -> String {
+        var result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for marker in ["<｜hy_begin▁of▁sentence｜>", "<｜hy_place▁holder▁no▁2｜>"] {
+            result = result.replacingOccurrences(of: marker, with: "")
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     #endif
 

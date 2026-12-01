@@ -58,7 +58,7 @@ struct CarrotTypeSettingsView: View {
                 Image("CarrotMark").resizable().renderingMode(.template)
                     .scaledToFit().frame(width: 22, height: 28)
                     .foregroundStyle(AppStyle.accent(colorScheme)).accessibilityHidden(true)
-                Text("CarrotType").font(.headline)
+                Text(appState.displayName).font(.headline)
             }
             .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 16)
 

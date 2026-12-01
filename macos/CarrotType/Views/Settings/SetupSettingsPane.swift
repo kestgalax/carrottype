@@ -114,6 +114,9 @@ struct SetupSettingsPane: View {
                 permissions: permissions,
                 locale: locale
             )
+            if appState.isManualTestBuild {
+                ManualTestIsolationSection(appState: appState)
+            }
             Section {
                 if let package = appState.modelManager.sttPackages.first {
                     LabeledContent(package.displayName) {

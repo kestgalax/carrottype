@@ -142,6 +142,8 @@ final class AudioRecorder {
     private var buffers: RecordingBuffers?
     private var outputURL: URL?
     private let targetFormat: AVAudioFormat
+    /// Isolated profiles record into their own temp directory. `nil` keeps the system temp.
+    private let temporaryDirectory: URL
 
     private(set) var isRecording = false
     private(set) var lastPeakLevel: Float = 0
@@ -156,7 +158,7 @@ final class AudioRecorder {
 
     private var convertedBufferFanout = ConvertedBufferFanout()
 
-    init() {
+    init(temporaryDirectory: URL? = nil) {
         guard let format = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: 16_000,
@@ -166,6 +168,7 @@ final class AudioRecorder {
             fatalError("Unable to create 16 kHz mono float format")
         }
         targetFormat = format
+        self.temporaryDirectory = temporaryDirectory ?? FileManager.default.temporaryDirectory
     }
 
     func start(deviceUID: String?) throws -> URL {
@@ -196,8 +199,9 @@ final class AudioRecorder {
             converter = nil
         }
 
-        let url = FileManager.default.temporaryDirectory
+        let url = temporaryDirectory
             .appendingPathComponent("carrottype-\(UUID().uuidString).wav")
+        try? FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
 
         let file: AVAudioFile
         do {

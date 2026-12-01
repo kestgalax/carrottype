@@ -18,7 +18,8 @@ Secondary loop (ADR-012):
 ```text
 Transform hotkey (default ⌥')
   → read selected text (AX / ⌘C fallback)
-  → on-device LLM via cleanup helper (custom instructions + chosen Smart/Gemma package)
+  → on-device LLM via cleanup helper (custom instructions + chosen Smart/Gemma package,
+    or an explicitly chosen optional Translate-only Hy-MT3 package)
   → Status Capsule result (Copy / Close; no auto-replace)
 ```
 
@@ -59,7 +60,8 @@ Transform hotkey (default ⌥')
 - **STT (0.4.0, ADR-016):** only `stt.parakeet-ultra` via FluidAudio CoreML. No STT picker, Whisper adapter/dependency or Apple SpeechAnalyzer runtime. Installed Ultra is reused; absent Ultra requires an explicit download. Legacy/unknown saved STT ids migrate to Ultra without deleting weights or silently downloading. Storage inventories known retired directories separately with confirmed optional deletion; shared Apple system assets and unknown experimental models are untouched.
 - **Cleanup:** Off / Light heuristics; Smart / Smart+ via Qwen3 MLX; optional **Gemma 4 E2B** MLX (`cleanup.gemma4-e2b-4bit`, ADR-010) — all LLM cleanup in `CarrotTypeCleanupHelper` (`mlx-swift-lm`, ADR-005 + ADR-009). Host downloads Hub snapshots with optional catalog `hubRevision` (ADR-015); inference is out-of-process (stdin/stdout JSON, helper exits). Helper rejects `modelDirectory` outside Application Support `carrottype/models/`.
 - **Selection transform (ADR-012):** same helper + packages; General **bindings** (hotkey + Translate with user language pair / Custom instruction + model); Translate uses `NLLanguageRecognizer` flip; result in Status Capsule (Copy / Close + optional direction); not required for Ready.
-- Engines are selected through `STTEngine` / `CleanupEngine` adapters (`DictationPipeline`); transform reuses the MLX cleanup engine with non-nil instructions.
+- **Optional Translate-only package (ADR-012 amendment, 2026-11-25):** `cleanup.hy-mt3-1.8b-4bit` is a cleanup-role catalog entry with `translateOnly: true`. It is downloadable/deletable in Models with a RU/EN note that it is used only by “Translate selection”, with no recommendation badge or quality claim; it may be chosen explicitly for a Translate binding through `TransformBinding.specializedModelID`, and is excluded from `CleanupMode`, dictation/formatting, Smart and Custom. It is never chosen by fallback, even when it is the only Ready package; a temporarily missing explicit choice uses the binding's saved companion general mode first. Install validates the pinned revision, `hunyuan_v1_dense` 4-bit affine/group-64 config, shard list/size, the weights SHA-256 and required `LICENSE.txt`/`NOTICE` before publishing Ready; required files must be regular files that resolve inside the package (no file symlinks). Relaunch validates revision and file presence/sizes without re-hashing weights. Cancellation is forwarded to the Hub task and leaves a resumable partial blob; Delete removes only the package directory.
+- Engines are selected through `STTEngine` / `CleanupEngine` adapters (`DictationPipeline`); transform reuses the MLX cleanup engine with a structured v4 request (`operation` + optional `targetCode`/`specializedModelID`).
 - Live draft (ADR-014): catalog `supportsStreaming` + Settings toggle (default off); Ultra runs ~1 s single-flight **offline** re-transcribes of accumulated PCM for Capsule (OpenBot-style); last two words muted; Capsule grows with text; stop always uses session WAV file STT → cleanup → paste.
 - Settings model UX: Ultra state/download/cancel/retry/delete without an STT picker. Cleanup modes remain Ready-only selectable; Ready-but-inactive Qwen3 0.6B/Gemma rows retain **Make active**; Smart+ is compatibility-only from 0.8.0 (ADR-018).
 - Idle resource policy: mic meter only when the user enables it in Settings (not on window open); language changes update copy via `L10n` without remounting Settings; permission poll stops when Ready; STT unloads after each session; Smart MLX lives only in the helper process (ADR-009) so host idle stays near cold start.
@@ -124,7 +126,7 @@ Limited `AppStyle`/Settings row components keep native macOS Forms and the exist
 
 New cleanup choices are Qwen3 0.6B and Gemma; Off/Light remain. Smart+ stays catalogued/non-downloadable for already active ready selections, existing binding-specific choices and Storage. Ready status is derived before the download-availability guard, so stopping new downloads does not disable installed legacy models. No new fallback recommends Smart+; files and saved bindings are not migrated/deleted.
 
-`DictationRules` is a bounded local value, captured into `DictationPipelineConfiguration` at session start. Helper protocol v3 carries explicit dictation purpose/rules or independent transform instructions, rejecting mixed contracts. The shared prompt retains literal-cleanup constraints. Actual tokenizer/chat input length and model config determine a bounded output budget; incomplete generation, empty output and conservative protected-literal loss checks fail to visible Light fallback. These checks cannot prove semantic fidelity. Transform prompts/framing/caps retain ADR-012 behavior. Models still run in the same process-per-request helper and exit to release memory.
+`DictationRules` is a bounded local value, captured into `DictationPipelineConfiguration` at session start. Helper protocol v4 carries a structured operation (`dictation` / `custom` / `translate`), dictation rules, optional `targetCode` and an optional `specializedModelID`; it rejects mixed or unknown contracts (ADR-012 amendment). The shared prompt retains literal-cleanup constraints. Actual tokenizer/chat input length and model config determine a bounded output budget; incomplete generation, empty output and conservative protected-literal loss checks fail to visible Light fallback. These checks cannot prove semantic fidelity. Transform prompts/framing/caps retain ADR-012 behavior. Models still run in the same process-per-request helper and exit to release memory.
 
 Formatting's text trial owns the same operation gate through actual formatting and awaited unload; cancellation/quit join it before release. Text/result are RAM-only, no clipboard/paste/Last Dictation/statistics writes. Theme is a separate UserDefaults enum (`carrottype.appTheme`, invalid/absent → System); `NSApplication.appearance` is the sole theme authority for native windows and SwiftUI hosts, without a view identity change. Settings must not also use `preferredColorScheme`: switching that preference back to nil can leave the SwiftUI environment in the previous forced scheme. Capsule uses semantic light/dark colors; system menu symbols remain templates. No global macOS appearance change.
 
@@ -140,6 +142,53 @@ Business tone has a separate prompt but the same helper/purpose and content guar
 
 The optional `lowercaseFirstLetter` control is another final exact operation: only the first prose letter changes; the rest retains case. Protected starts stay unchanged, full-prose lowercase takes precedence, old saved settings default this new key false. No helper prompt or transform change.
 
+### Personal exact dictation replacements — pre-release prototype (2026-11-25)
+
+Settings → Dictation → **Formatting rules** keeps the single outer section heading. The former
+inner "Exact controls" heading is removed; its useful model-independent hint appears once in the
+section footer with explicit scope. **Always remove words (N)** and **Personal replacements (N)** are
+two independent `FullRowDisclosureGroupStyle` rows: both start collapsed even with non-empty lists,
+show a live count, toggle from the chevron/title/empty header space, and may be open together. Their
+bodies are separate siblings, so fields, Add/Delete, selection, Return/Escape and other controls
+keep their own actions. The Text actions pane is unchanged here.
+
+The words body is a native list editor: one rounded word field plus a bordered **Add** button in the
+same row, Return/click adding one whole word, clearing the field and keeping focus; added words
+appear as compact removable chips. Empty, duplicate, multi-word/symbol, 32-word and 500-character
+cases are rejected without polluting the list. The persisted comma/newline `removedWords` contract
+and existing exact-word removal are unchanged; old lists still load and display.
+
+`DictationRules` also carries an ordered bounded list of literal `id`/`trigger`/`replacement` pairs
+inside the existing `carrottype.dictationRules.v1` JSON (64 pairs, 128 trigger graphemes, 256
+replacement graphemes). Legacy payloads default the field to empty; malformed rows are dropped
+individually without resetting other saved rules, the first canonical duplicate wins, ids become
+unique in memory, and loading never rewrites the profile. When **Personal replacements** is expanded,
+the **Recognized → Insert** create row and **Add** are immediately available; click/Return with two
+valid fields appends one pair, clears the fields and returns focus to the first. Existing pairs
+retain inline edit/cancel/delete and the previous validation. Collapsing/reopening either section or
+switching between them does not discard the create draft; only an explicit edit cancel clears that
+edit. Reset also clears both lists and says so.
+
+Matching is grapheme-based over NFC + fixed-locale Unicode case folding. Runs of Tab/Unicode Zs are
+interchangeable inside a trigger; punctuation is literal; the trigger must start and end with a
+letter or digit. Boundaries reject adjacent letters, marks, numbers, underscore, the two apostrophes
+and the three hyphen variants; em dashes and quotes are boundaries. Code and recognized URL/email
+spans stay protected. An explicitly entered technical identifier is matchable when it equals the
+whole protected technical span or is contained in a longer explicit trigger; a longer identifier
+still blocks a shorter trigger (`fox` does not change `foo.fox`). Triggers containing a recognized
+URL, email or backtick are rejected in validation with a visible boundary explanation rather than
+saved as a silent no-op. Earliest start, then longest range, non-overlap and first-valid-duplicate
+selection are deterministic; restored values are never rescanned.
+
+Explicit word removal runs first, then triggers are located and replaced by session-only technical
+tokens before Light/model formatting. Exact case/final-period controls run on that tokenized text,
+and one-pass slice assembly writes the literal replacement afterwards. The helper receives no pair
+list (and rejects one if present). The host rejects a model result that drops, duplicates,
+reorders, recases or moves a token into protected code/URL, shows the existing visible Light fallback
+with the `rejected` reason, and never exposes tokens or pairs in UI, logs, pasteboard, history or
+statistics. Off, Light and model paths therefore insert the exact right-hand side while surrounding
+prose still follows the exact controls. Live draft, Translate/Custom and generic text insertion are
+unchanged; there is no new engine, dependency, network sink, permission or learning.
 
 ## Launch at login — 0.8.1 (ADR-019)
 

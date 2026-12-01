@@ -1,7 +1,24 @@
 import Foundation
+import HuggingFace
+
+/// Per-attempt byte counters kept by ModelManager. The UI percentage is monotonic; the diagnostics
+/// keep the raw lower bound so checks can distinguish a paused body from a frozen UI (#8).
+struct PackageDownloadDiagnostics: Equatable, Sendable {
+    var receivedBytes: Int64
+    var totalBytes: Int64?
+    var lastGrowthAt: Date?
+    var activeDownloads: Int
+}
 
 @MainActor
 final class ModelManager: ObservableObject {
+    #if DEBUG
+    /// Test-only seams. `testHubClientFactory` exercises the profile-client constructor boundary;
+    /// `testInstallValidation` blocks the post-transfer phase without touching production code.
+    nonisolated(unsafe) static var testHubClientFactory: (@Sendable (URLSession) -> HubClient)?
+    nonisolated(unsafe) static var testInstallValidation: (@Sendable (URL) throws -> Void)?
+    #endif
+
     @Published private(set) var catalog: ModelCatalogFile
     @Published private(set) var statuses: [String: PackageInstallStatus] = [:]
     @Published var selectedSTTPackageID: String
@@ -10,17 +27,40 @@ final class ModelManager: ObservableObject {
 
     private let fileManager: FileManager
     private let modelsRoot: URL
+    /// One defaults instance for selection/migration. The real app passes the profile's
+    /// bundle-scoped domain; test fixtures pass a temporary suite.
+    private let defaults: UserDefaults
+    /// One Hub cache used for cache size/clearing. Isolated profiles pin a fixed directory;
+    /// production keeps the SDK's environment-based default.
+    private let hubCache: HubCache
+    /// Per-attempt client factory for isolated profiles. Each attempt builds its own foreground
+    /// `URLSession`; this closure returns a client pinned to the profile cache/host with no token.
+    private let hubClientFactory: (@Sendable (URLSession) -> HubClient)?
     private var snapshotTasks: [String: Task<Void, Never>] = [:]
+    /// Most recent attempt task, retained while a cancelled task unwinds so an immediate Retry can
+    /// wait for the old writer before touching the same destination.
+    private var attemptTasks: [String: (token: UUID, task: Task<Void, Never>)] = [:]
+    /// Per-package download generation: a superseded/cancelled task cannot publish or clear state.
+    private var downloadGenerations: [String: UUID] = [:]
+    private var attemptProgress: [String: MLXAttemptProgress] = [:]
+    /// Raw transfer counters for checks; updated even when the visible percent does not change.
+    private(set) var downloadDiagnostics: [String: PackageDownloadDiagnostics] = [:]
     @Published private(set) var legacySTTPackages: [LegacySTTPackage] = []
 
     init(
         catalog: ModelCatalogFile = BundledModelCatalog.load(),
         fileManager: FileManager = .default,
-        modelsRoot: URL? = nil
+        modelsRoot: URL? = nil,
+        defaults: UserDefaults = .standard,
+        hubCache: HubCache? = nil,
+        hubClientFactory: (@Sendable (URLSession) -> HubClient)? = nil
     ) {
         self.catalog = catalog
         self.fileManager = fileManager
         self.selectedSTTPackageID = BundledModelCatalog.recommendedSTTID
+        self.defaults = defaults
+        self.hubCache = hubCache ?? .default
+        self.hubClientFactory = hubClientFactory
 
         let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
@@ -100,7 +140,7 @@ final class ModelManager: ObservableObject {
             return packageID == selectedSTTPackageID
         case .cleanup:
             if cleanupMode.requiredPackageID == packageID { return true }
-            return TransformBindingsStore.referencedCleanupPackageIDs().contains(packageID)
+            return TransformBindingsStore.referencedCleanupPackageIDs(defaults: defaults).contains(packageID)
         }
     }
 
@@ -116,7 +156,7 @@ final class ModelManager: ObservableObject {
     var isSelectedSTTReady: Bool { activeSTTStatus.isReady }
 
     var isDownloadingAnything: Bool {
-        statuses.values.contains { $0.isDownloading }
+        statuses.values.contains { $0.isActiveDownload }
     }
 
     func package(id: String) -> CatalogPackage? {
@@ -139,7 +179,7 @@ final class ModelManager: ObservableObject {
                 next[package.id] = .unavailable(reason: "Runtime ещё не подключён")
                 continue
             }
-            if case .downloading = statuses[package.id] {
+            if statuses[package.id]?.isActiveDownload == true {
                 next[package.id] = statuses[package.id]!
                 continue
             }
@@ -158,7 +198,7 @@ final class ModelManager: ObservableObject {
             return
         }
         selectedSTTPackageID = packageID
-        UserDefaults.standard.set(packageID, forKey: Keys.selectedSTT)
+        defaults.set(packageID, forKey: Keys.selectedSTT)
         lastError = nil
     }
 
@@ -195,14 +235,14 @@ final class ModelManager: ObservableObject {
             )
             return
         }
-        if case .downloading = statuses[packageID] { return }
+        if statuses[packageID]?.isActiveDownload == true { return }
         if isReadyOnDisk(package) {
             setStatus(packageID, .ready)
             return
         }
 
         lastError = nil
-        setStatus(packageID, .downloading(progress: 0))
+        setStatus(packageID, .downloading(PackageDownloadTransfer(fraction: 0, receivedBytes: 0, totalBytes: nil)))
 
         switch package.runtimeHint {
         case "parakeet-fluidaudio":
@@ -222,8 +262,15 @@ final class ModelManager: ObservableObject {
     }
 
     func cancelDownload(packageID: String) {
+        // Cancel only an operation that is actually running (transfer or verification). Once the
+        // host committed Ready (or the package was already installed) there is nothing to cancel
+        // and markers must stay untouched.
+        guard snapshotTasks[packageID] != nil || statuses[packageID]?.isActiveDownload == true else { return }
         snapshotTasks[packageID]?.cancel()
         snapshotTasks[packageID] = nil
+        downloadGenerations[packageID] = nil
+        attemptProgress[packageID] = nil
+        downloadDiagnostics[packageID] = nil
         setStatus(packageID, .notDownloaded)
     }
 
@@ -366,6 +413,29 @@ final class ModelManager: ObservableObject {
         return status(for: packageID).isReady
     }
 
+    // MARK: - Optional Translate-only package (ADR-012 amendment)
+
+    /// Cleanup-role packages that are only selectable by an explicit Translate binding.
+    var translateOnlyPackages: [CatalogPackage] {
+        cleanupPackages.filter(\.translateOnly)
+    }
+
+    func isTranslatePackageReady(packageID: String) -> Bool {
+        guard let package = package(id: packageID), package.translateOnly else { return false }
+        return status(for: packageID).isReady
+    }
+
+    /// Directory for an explicitly chosen Translate-only package, if Ready with the pinned revision.
+    func translationModelDirectory(packageID: String) -> URL? {
+        guard let package = package(id: packageID),
+              package.translateOnly,
+              status(for: packageID).isReady
+        else { return nil }
+        let dir = packageDirectory(for: package)
+        let revision = package.hubRevision ?? HyTranslationModel.revision
+        return QwenCleanupPackage.isTranslationPackageReady(at: dir, expectedRevision: revision, expectedWeightBytes: package.hubWeightBytes) ? dir : nil
+    }
+
     // MARK: - Private
 
     private func downloadParakeetSnapshot(_ package: CatalogPackage) {
@@ -380,7 +450,7 @@ final class ModelManager: ObservableObject {
                     packageID: packageID
                 ) { fraction in
                     Task { @MainActor in
-                        self?.applyDownloadProgress(packageID: packageID, fraction: fraction)
+                        self?.applyFractionalProgress(packageID: packageID, fraction: fraction)
                     }
                 }
                 await MainActor.run {
@@ -404,6 +474,18 @@ final class ModelManager: ObservableObject {
         }
     }
 
+    /// Per-attempt counters. The three estimates (session bytes, Hub fraction, disk fallback) are
+    /// merged with `max`, never added; the published fraction itself is monotonic.
+    private struct MLXAttemptProgress {
+        var receivedBytes: Int64 = 0
+        var diskBytes: Int64 = 0
+        var hubFraction: Double = 0
+        var denominatorBytes: Int64?
+        var publishedFraction: Double = 0
+        var lastGrowthAt: Date?
+        var activeDownloads = 0
+    }
+
     private func downloadMLXSnapshot(_ package: CatalogPackage) {
         let packageID = package.id
         let repoID = package.hubRepoID
@@ -414,7 +496,15 @@ final class ModelManager: ObservableObject {
             return
         }
         let destination = packageDirectory(for: package)
-        let expectedBytes = max(package.approximateBytes, 1)
+        // Fail closed on a nested symlink or a catalog id that escapes `modelsRoot`: the attempt
+        // must only ever write inside this profile's own directory.
+        guard Self.isSafePackageDirectory(destination, modelsRoot: modelsRoot) else {
+            let message = L10n.t("error.unsafe_model_path")
+            lastError = message
+            setStatus(packageID, .failed(message: message))
+            return
+        }
+        let approximateTotalBytes: Int64? = package.approximateBytes > 0 ? package.approximateBytes : nil
         let pinnedRevision: String = {
             if let trimmed = package.hubRevision?.trimmingCharacters(in: .whitespacesAndNewlines),
                !trimmed.isEmpty {
@@ -423,78 +513,255 @@ final class ModelManager: ObservableObject {
             return "main"
         }()
 
-        // Mirror Parakeet: report progress via Task { @MainActor … }.
-        // Hub's Progress.fractionCompleted often stays 0 for large LFS snapshots, so we also
-        // pump an on-disk estimate (Application Support + HF hub cache) the same way.
-        snapshotTasks[packageID] = Task { [weak self] in
-            let report: @Sendable (Double) -> Void = { fraction in
-                Task { @MainActor in
-                    self?.applyDownloadProgress(packageID: packageID, fraction: fraction)
+        // A generation token keeps a superseded task from publishing or clearing a newer operation.
+        let generation = UUID()
+        downloadGenerations[packageID] = generation
+        attemptProgress[packageID] = MLXAttemptProgress(denominatorBytes: approximateTotalBytes)
+        downloadDiagnostics[packageID] = PackageDownloadDiagnostics(
+            receivedBytes: 0, totalBytes: approximateTotalBytes, lastGrowthAt: nil, activeDownloads: 0)
+        setStatus(packageID, .downloading(PackageDownloadTransfer(
+            fraction: approximateTotalBytes == nil ? nil : 0,
+            receivedBytes: 0,
+            totalBytes: approximateTotalBytes
+        )))
+
+        // An immediate Retry must not race the previous (cancelled) writer into the same directory.
+        let previousAttempt = attemptTasks[packageID]?.task
+        let task = Task { [weak self] in
+            if let previousAttempt {
+                _ = await previousAttempt.value
+            }
+            guard let self else { return }
+
+            let attempt = QwenCleanupPackage.makeDownloadAttempt(
+                repoID: repoID,
+                revision: pinnedRevision,
+                directory: destination,
+                clientFactory: attemptHubClientFactory
+            )
+
+            // Reuse the existing 200 ms cadence: bytes come from the attempt's own session tasks and
+            // are copied into immutable samples off-main. The disk fallback is only the verified
+            // same-revision total computed once at attempt start; a shared repo cache cannot be
+            // attributed to one revision safely, so it is never scanned here.
+            if attempt.verifiedBytes > 0 {
+                await MainActor.run {
+                    self.applyDiskFallback(
+                        packageID: packageID, generation: generation, bytes: attempt.verifiedBytes)
                 }
             }
-
-            let progressPump = Task.detached {
+            let samplerTask = Task.detached { [weak self] in
                 while !Task.isCancelled {
-                    let estimated = ModelManager.estimateMLXProgress(
-                        repoID: repoID,
-                        destination: destination,
-                        expectedBytes: expectedBytes
-                    )
-                    report(estimated)
+                    let sample = await attempt.sample()
+                    guard let self else { return }
+                    await self.applyDownloadSample(
+                        packageID: packageID, generation: generation, sample: sample)
                     try? await Task.sleep(nanoseconds: 200_000_000)
                 }
             }
-            defer { progressPump.cancel() }
+            defer { samplerTask.cancel() }
 
             do {
                 try await QwenCleanupPackage.downloadPackage(
-                    repoID: repoID,
+                    attempt: attempt,
                     to: destination,
-                    revision: pinnedRevision
-                ) { fraction in
-                    // Same hop as Parakeet; ignore broken Hub 0% samples.
-                    if fraction > 0.01 {
-                        report(fraction)
+                    revision: pinnedRevision,
+                    installValidation: Self.installValidation(for: package),
+                    onPhase: { phase in
+                        guard phase == .verifying else { return }
+                        Task { @MainActor in
+                            self.applyDownloadPhase(
+                                packageID: packageID, generation: generation, phase: phase)
+                        }
                     }
-                }
+                )
                 await MainActor.run {
-                    guard let self, !Task.isCancelled else { return }
-                    self.snapshotTasks[packageID] = nil
-                    self.setStatus(packageID, .ready)
+                    guard !Task.isCancelled,
+                          self.downloadGenerations[packageID] == generation else { return }
+                    // One atomic commit, serialized with `cancelDownload` on the main actor:
+                    // either Cancel lands first (no markers) or this commit lands first (Ready).
+                    do {
+                        try QwenCleanupPackage.publishReady(at: destination, revision: pinnedRevision)
+                        self.downloadGenerations[packageID] = nil
+                        self.snapshotTasks[packageID] = nil
+                        self.attemptTasks[packageID] = nil
+                        self.attemptProgress[packageID] = nil
+                        self.setStatus(packageID, .ready)
+                    } catch {
+                        QwenCleanupPackage.removeReadinessMarkers(at: destination)
+                        self.downloadGenerations[packageID] = nil
+                        self.snapshotTasks[packageID] = nil
+                        self.attemptProgress[packageID] = nil
+                        self.setStatus(packageID, .failed(message: error.localizedDescription))
+                        self.lastError = error.localizedDescription
+                    }
                 }
             } catch is CancellationError {
                 await MainActor.run {
-                    self?.snapshotTasks[packageID] = nil
-                    self?.setStatus(packageID, .notDownloaded)
+                    // A superseded generation must not clear the state of a newer Retry.
+                    guard self.downloadGenerations[packageID] == generation else { return }
+                    QwenCleanupPackage.removeReadinessMarkers(at: destination)
+                    self.downloadGenerations[packageID] = nil
+                    self.snapshotTasks[packageID] = nil
+                    self.attemptProgress[packageID] = nil
+                    self.downloadDiagnostics[packageID] = nil
+                    self.setStatus(packageID, .notDownloaded)
                 }
             } catch {
                 await MainActor.run {
-                    self?.snapshotTasks[packageID] = nil
-                    self?.setStatus(packageID, .failed(message: error.localizedDescription))
-                    self?.lastError = error.localizedDescription
+                    guard self.downloadGenerations[packageID] == generation else { return }
+                    self.downloadGenerations[packageID] = nil
+                    self.snapshotTasks[packageID] = nil
+                    self.attemptProgress[packageID] = nil
+                    self.setStatus(packageID, .failed(message: error.localizedDescription))
+                    self.lastError = error.localizedDescription
                 }
             }
         }
+        snapshotTasks[packageID] = task
+        attemptTasks[packageID] = (generation, task)
     }
 
-    /// On-disk MLX progress from package dir + Hugging Face hub cache (Parakeet-style reporting source).
-    nonisolated private static func estimateMLXProgress(
-        repoID: String,
-        destination: URL,
-        expectedBytes: Int64
-    ) -> Double {
-        let fm = FileManager.default
-        let destBytes = directorySizeNonisolated(at: destination, fileManager: fm) ?? 0
-        let hubBytes = hubCacheBytes(forRepoID: repoID)
-        let bytes = max(destBytes, hubBytes)
-        guard bytes > 0, expectedBytes > 0 else { return 0 }
-        return min(0.99, Double(bytes) / Double(expectedBytes))
+    /// Hub client construction for one attempt. The per-attempt `URLSession` is created by
+    /// `QwenCleanupPackage`; this closure pins the client to the selected profile (fixed cache,
+    /// explicit host, no user token) while production keeps the SDK's environment-based default.
+    private nonisolated var attemptHubClientFactory: (@Sendable (URLSession) -> HubClient)? {
+        #if DEBUG
+        if let test = Self.testHubClientFactory { return test }
+        #endif
+        return hubClientFactory
     }
 
-    /// Bytes already present under `~/.cache/huggingface/hub/models--org--name` (HubClient default cache).
-    nonisolated private static func hubCacheBytes(forRepoID repoID: String) -> Int64 {
-        guard let dir = hubCacheDirectory(forRepoID: repoID) else { return 0 }
-        return directorySizeNonisolated(at: dir, fileManager: .default) ?? 0
+    private nonisolated static func installValidation(
+        for package: CatalogPackage
+    ) -> ((URL) throws -> Void)? {
+        if package.translateOnly {
+            return { url in
+                try QwenCleanupPackage.validateTranslationPackage(
+                    at: url,
+                    expectedWeightBytes: package.hubWeightBytes,
+                    expectedSHA256: package.hubWeightSHA256
+                )
+            }
+        }
+        #if DEBUG
+        return testInstallValidation
+        #else
+        return nil
+        #endif
+    }
+
+    /// Parakeet/FluidAudio still reports a plain fraction; keep the same whole-percent policy.
+    private func applyFractionalProgress(packageID: String, fraction: Double) {
+        guard fraction.isFinite,
+              case .downloading(let current) = statuses[packageID] else { return }
+        let clamped = min(max(fraction, 0), 0.99)
+        guard Int(clamped * 100) != Int(current.fraction.map { $0 * 100 } ?? 0) else { return }
+        setStatus(packageID, .downloading(PackageDownloadTransfer(
+            fraction: clamped, receivedBytes: 0, totalBytes: nil)))
+    }
+
+    private func applyDownloadSample(
+        packageID: String,
+        generation: UUID,
+        sample: MLXDownloadSample
+    ) {
+        // Late callbacks after the transfer phase are ignored: only `.downloading` accepts them.
+        guard downloadGenerations[packageID] == generation,
+              case .downloading = statuses[packageID],
+              var state = attemptProgress[packageID]
+        else { return }
+
+        let grew = sample.didGrow || sample.receivedBytes > state.receivedBytes
+        state.receivedBytes = max(state.receivedBytes, sample.receivedBytes)
+        state.hubFraction = max(state.hubFraction, sample.hubFraction ?? 0)
+        if let total = sample.snapshotTotalBytes, total > 1 {
+            // The Hub snapshot total is byte-weighted; prefer it over the catalog estimate.
+            state.denominatorBytes = total
+        }
+        state.activeDownloads = sample.activeDownloadCount
+        if grew { state.lastGrowthAt = Date() }
+        attemptProgress[packageID] = state
+        downloadDiagnostics[packageID] = PackageDownloadDiagnostics(
+            receivedBytes: state.receivedBytes,
+            totalBytes: state.denominatorBytes,
+            lastGrowthAt: state.lastGrowthAt,
+            activeDownloads: state.activeDownloads
+        )
+        publishAttemptProgress(packageID: packageID, generation: generation, state: state)
+    }
+
+    private func applyDiskFallback(
+        packageID: String,
+        generation: UUID,
+        bytes: Int64
+    ) {
+        guard downloadGenerations[packageID] == generation,
+              case .downloading = statuses[packageID],
+              var state = attemptProgress[packageID]
+        else { return }
+        state.diskBytes = max(state.diskBytes, bytes)
+        attemptProgress[packageID] = state
+        publishAttemptProgress(packageID: packageID, generation: generation, state: state)
+    }
+
+    private func applyDownloadPhase(
+        packageID: String,
+        generation: UUID,
+        phase: MLXDownloadPhase
+    ) {
+        guard phase == .verifying,
+              downloadGenerations[packageID] == generation,
+              case .downloading = statuses[packageID]
+        else { return }
+        setStatus(packageID, .verifying)
+    }
+
+    /// Publishes only a changed visible whole percent. Neither the timer nor a repeated sample can
+    /// increase it; the value is capped below 1 until the host commits Ready.
+    private func publishAttemptProgress(
+        packageID: String,
+        generation: UUID,
+        state: MLXAttemptProgress
+    ) {
+        guard downloadGenerations[packageID] == generation,
+              case .downloading(let current) = statuses[packageID]
+        else { return }
+
+        var candidates: [Double] = []
+        if let total = state.denominatorBytes, total > 0 {
+            candidates.append(Double(state.receivedBytes) / Double(total))
+            if state.diskBytes > 0 {
+                candidates.append(Double(state.diskBytes) / Double(total))
+            }
+        }
+        if state.hubFraction > 0 {
+            candidates.append(state.hubFraction)
+        }
+
+        let honestFraction = candidates.max().map { min(max($0, 0), 0.99) }
+        let next = max(state.publishedFraction, honestFraction ?? state.publishedFraction)
+        var updated = state
+        updated.publishedFraction = next
+        attemptProgress[packageID] = updated
+
+        if honestFraction == nil {
+            // No denominator and no usable Hub fraction: show transfer bytes, never a made-up percent.
+            if current.receivedBytes != state.receivedBytes || current.fraction != nil {
+                setStatus(packageID, .downloading(PackageDownloadTransfer(
+                    fraction: nil,
+                    receivedBytes: state.receivedBytes,
+                    totalBytes: nil
+                )))
+            }
+            return
+        }
+        guard Int(next * 100) != Int(current.fraction.map { $0 * 100 } ?? 0) else { return }
+        setStatus(packageID, .downloading(PackageDownloadTransfer(
+            fraction: next,
+            receivedBytes: state.receivedBytes,
+            totalBytes: state.denominatorBytes
+        )))
     }
 
     nonisolated private static func directorySizeNonisolated(at url: URL, fileManager: FileManager) -> Int64? {
@@ -518,20 +785,6 @@ final class ModelManager: ObservableObject {
         return total
     }
 
-    /// Publish download progress on the main actor; skip near-duplicate fractions to limit churn.
-    private func applyDownloadProgress(packageID: String, fraction: Double) {
-        let clamped = Self.clampedFraction(fraction)
-        if case .downloading(let current) = statuses[packageID], abs(current - clamped) < 0.005 {
-            return
-        }
-        setStatus(packageID, .downloading(progress: clamped))
-    }
-
-    nonisolated private static func clampedFraction(_ value: Double) -> Double {
-        guard value.isFinite else { return 0 }
-        return min(max(value, 0), 1)
-    }
-
     private func isReadyOnDisk(_ package: CatalogPackage) -> Bool {
         let dir = packageDirectory(for: package)
         switch package.runtimeHint {
@@ -542,6 +795,10 @@ final class ModelManager: ObservableObject {
                 packageID: package.id
             )
         case "mlx-lm":
+            if package.translateOnly {
+                guard let revision = package.hubRevision else { return false }
+                return QwenCleanupPackage.isTranslationPackageReady(at: dir, expectedRevision: revision, expectedWeightBytes: package.hubWeightBytes)
+            }
             return QwenCleanupPackage.isPackageReady(at: dir, expectedRevision: package.hubRevision)
         default:
             return false
@@ -578,7 +835,8 @@ final class ModelManager: ObservableObject {
             let fallback = firstReadyCleanupMode(excludingPackageID: package.id) ?? .smart
             TransformBindingsStore.remapCleanupMode(
                 removingPackageID: package.id,
-                fallback: fallback
+                fallback: fallback,
+                defaults: defaults
             )
         }
     }
@@ -595,6 +853,22 @@ final class ModelManager: ObservableObject {
         ModelPackageLayout.directory(modelsRoot: modelsRoot, packageID: package.id)
     }
 
+    /// True only for a direct child of this profile's models root that is not itself a symlink.
+    /// Used before a download so a substituted package path cannot redirect writes/reads.
+    nonisolated static func isSafePackageDirectory(_ directory: URL, modelsRoot: URL) -> Bool {
+        if let values = try? directory.resourceValues(forKeys: [.isSymbolicLinkKey]),
+           values.isSymbolicLink == true {
+            return false
+        }
+        let root = modelsRoot.resolvingSymlinksInPath().standardizedFileURL
+        let parent = directory.deletingLastPathComponent()
+            .resolvingSymlinksInPath().standardizedFileURL
+        guard parent == root else { return false }
+        let resolved = directory.resolvingSymlinksInPath().standardizedFileURL
+        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        return resolved.path.hasPrefix(prefix)
+    }
+
     private func hubRepoID(from downloadURL: String) -> String? {
         guard let url = URL(string: downloadURL) else { return nil }
         let parts = url.path.split(separator: "/").map(String.init)
@@ -603,38 +877,17 @@ final class ModelManager: ObservableObject {
     }
 
     /// Unique Hub cache directories for packages with catalog `hubRepoID` (Parakeet / MLX snapshots).
+    /// Always the selected profile's cache: never the user's global `~/.cache/huggingface/hub`.
     private func catalogHubCacheDirectories() -> [URL] {
         var seen = Set<String>()
         var urls: [URL] = []
         let repos = catalog.packages.compactMap(\.hubRepoID) + ["FluidInference/parakeet-tdt-0.6b-v3-coreml"]
         for repoID in repos where !repoID.isEmpty && seen.insert(repoID).inserted {
-            if let dir = Self.hubCacheDirectory(forRepoID: repoID) { urls.append(dir) }
-        }
-        return urls
-    }
-
-    /// Existing on-disk hub folder for a repo, if present under default HF cache roots.
-    nonisolated private static func hubCacheDirectory(forRepoID repoID: String) -> URL? {
-        let repoFolder = "models--" + repoID.replacingOccurrences(of: "/", with: "--")
-        var roots: [URL] = [
-            FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent(".cache/huggingface/hub", isDirectory: true),
-        ]
-        if let hfHome = ProcessInfo.processInfo.environment["HF_HOME"], !hfHome.isEmpty {
-            roots.insert(
-                URL(fileURLWithPath: hfHome, isDirectory: true)
-                    .appendingPathComponent("hub", isDirectory: true),
-                at: 0
-            )
-        }
-        let fm = FileManager.default
-        for root in roots {
-            let dir = root.appendingPathComponent(repoFolder, isDirectory: true)
-            if fm.fileExists(atPath: dir.path) {
-                return dir
+            if let id = Repo.ID(rawValue: repoID) {
+                urls.append(hubCache.repoDirectory(repo: id, kind: .model))
             }
         }
-        return nil
+        return urls
     }
 
     private func directorySize(at url: URL) -> Int64? {
@@ -662,8 +915,8 @@ final class ModelManager: ObservableObject {
 
     private func restoreSelection() {
         // The only dictation runtime is Ultra. No download is triggered by migrating this preference.
-        selectedSTTPackageID = DictationModelPolicy.restoreSelection()
-        if let raw = UserDefaults.standard.string(forKey: Keys.cleanupMode),
+        selectedSTTPackageID = DictationModelPolicy.restoreSelection(defaults: defaults)
+        if let raw = defaults.string(forKey: Keys.cleanupMode),
            let mode = CleanupMode(rawValue: raw) {
             if isCleanupPackageReady(for: mode) {
                 cleanupMode = mode
@@ -675,7 +928,7 @@ final class ModelManager: ObservableObject {
     }
 
     func persistCleanupMode() {
-        UserDefaults.standard.set(cleanupMode.rawValue, forKey: Keys.cleanupMode)
+        defaults.set(cleanupMode.rawValue, forKey: Keys.cleanupMode)
     }
 
     private enum Keys {

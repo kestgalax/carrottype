@@ -22,7 +22,7 @@ packages:
     from: 0.17.7
   mlx-swift-lm:
     url: https://github.com/ml-explore/mlx-swift-lm.git
-    from: 3.31.3
+    exactVersion: 3.32.3
   swift-huggingface:
     url: https://github.com/huggingface/swift-huggingface.git
     from: 0.9.0
@@ -85,7 +85,6 @@ targets:
       - sdk: ServiceManagement.framework
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.carrottype.macos
         PRODUCT_NAME: CarrotType
         INFOPLIST_FILE: CarrotType/Info.plist
         CODE_SIGN_ENTITLEMENTS: CarrotType/CarrotType.entitlements
@@ -95,6 +94,21 @@ targets:
         ENABLE_HARDENED_RUNTIME: true
         COMBINE_HIDPI_IMAGES: true
         OTHER_SWIFT_FLAGS: "$(inherited)"
+      configs:
+        # Ordinary Debug is the manually shared, fully isolated Test build.
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.carrottype.macos.manual-test
+          CARROTTYPE_BUILD_FLAVOR: debug
+          CARROTTYPE_DISPLAY_NAME: CarrotType Test
+          CARROTTYPE_FEED_URL: ""
+          CARROTTYPE_PUBLIC_KEY: ""
+        # Release keeps the unchanged production identity, feed and key.
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: app.carrottype.macos
+          CARROTTYPE_BUILD_FLAVOR: release
+          CARROTTYPE_DISPLAY_NAME: CarrotType
+          CARROTTYPE_FEED_URL: https://github.com/kestgalax/carrottype/releases/latest/download/appcast.xml
+          CARROTTYPE_PUBLIC_KEY: kyWmWPcxx2NbRMhm2mAHgI58bk92VuFyPLd9wG/kaLc=
     entitlements:
       path: CarrotType/CarrotType.entitlements
     # After compile / embed helper, before final CodeSign — so metallib is inside the signed app.
@@ -119,13 +133,14 @@ targets:
     info:
       path: CarrotType/Info.plist
       properties:
-        CFBundleName: CarrotType
-        CFBundleDisplayName: CarrotType
+        CFBundleName: $(CARROTTYPE_DISPLAY_NAME)
+        CFBundleDisplayName: $(CARROTTYPE_DISPLAY_NAME)
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "0.12.0"
-        CFBundleVersion: "37"
-        SUFeedURL: https://github.com/kestgalax/carrottype/releases/latest/download/appcast.xml
-        SUPublicEDKey: kyWmWPcxx2NbRMhm2mAHgI58bk92VuFyPLd9wG/kaLc=
+        CFBundleShortVersionString: "0.13.0"
+        CFBundleVersion: "38"
+        CarrotTypeBuildFlavor: $(CARROTTYPE_BUILD_FLAVOR)
+        SUFeedURL: $(CARROTTYPE_FEED_URL)
+        SUPublicEDKey: $(CARROTTYPE_PUBLIC_KEY)
         SUEnableAutomaticChecks: false
         SUAutomaticallyUpdate: false
         SUEnableSystemProfiling: false

@@ -25,6 +25,7 @@ Users need a fast, private way to run instructions (translate, summarize, restyl
 5. On-device MLX helper runs with the resolved instruction and the binding’s Smart/Smart+/Gemma package.
 6. Result appears in an expanded Status Capsule: optional direction (`EN → RU`), **Copy** / **Close**; Escape dismisses. Selection is not replaced.
 7. Settings → General: bindings list (hotkey, kind, model; pair pickers for Translate; TextEditor for Custom); max 5.
+8. **Optional Translate-only package (2026-11-25).** A Translate binding may explicitly select the optional `cleanup.hy-mt3-1.8b-4bit` (Hy-MT3 1.8B 4-bit, Apache-2.0) shown in Models with a RU/EN note that it is used only by “Translate selection” (no recommendation badge or quality claim). It is not a `CleanupMode`: it is absent from dictation formatting, Smart, Custom pickers and automatic fallback, and installing it changes no saved selection. The binding keeps its general `cleanupMode` plus an optional `specializedModelID`; selecting a general model or switching to Custom clears the specialized choice. With Hy the helper receives a structured v4 translate request (target code, no instructions/rules) and uses Tencent’s default instruction frame with a bounded, EOS-checked generation.
 
 ## Acceptance Criteria
 
@@ -35,6 +36,10 @@ Users need a fast, private way to run instructions (translate, summarize, restyl
 - Empty Custom instruction / no selection / missing model surface a clear local error.
 - Chord conflicts with dictation or another binding are rejected in capture UI.
 - Dictation hotkey and literal cleanup behavior are unchanged.
+- Hy-MT3 is offered only in the Translate model picker and only when its package is Ready; it is never the default, never a fallback and never available to Custom, dictation or Smart.
+- A saved binding with Hy still loads when the package is missing/not Ready; the picker explains the selection and no silent substitute result is shown.
+- Old saved bindings (no `specializedModelID`) decode and behave exactly as before; deleting Hy clears only its references.
+- The helper rejects Hy requests from dictation/custom operations, with instructions/rules, with an arbitrary target code, with a non-Hy or escaping directory, or without the pinned revision.
 
 ## Verification Plan
 

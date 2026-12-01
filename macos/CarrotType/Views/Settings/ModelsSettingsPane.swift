@@ -10,9 +10,58 @@ struct ModelsSettingsPane: View {
         Form {
             sttSection
             cleanupSection
+            if !models.translateOnlyPackages.isEmpty {
+                translationSection
+            }
         }
         .formStyle(.grouped)
         .scrollIndicators(.never)
+    }
+
+    /// Optional Translate-only packages (ADR-012 amendment). Never a dictation/formatting mode:
+    /// there is no “Make active”; the user assigns it explicitly to a Translate binding.
+    private var translationSection: some View {
+        Section {
+            ForEach(models.translateOnlyPackages) { package in
+                translationPackageRow(package)
+                    .id("\(package.id)-\(progressTick(for: package.id))")
+            }
+        } header: {
+            Text(L10n.t("translate.section", locale: locale))
+        } footer: {
+            Text(L10n.t("translate.footer", locale: locale))
+        }
+    }
+
+    @ViewBuilder
+    private func translationPackageRow(_ package: CatalogPackage) -> some View {
+        let status = models.status(for: package.id)
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent(package.displayName) {
+                Text(SettingsPackageStatusControls.statusLabel(status, locale: locale))
+                    .foregroundStyle(.secondary)
+            }
+            Text("\(package.approximateSizeLabel) · \(package.license)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(package.localizedBlurb(locale: locale))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if status.isReady {
+                HStack {
+                    DeleteModelPackageButton(appState: appState, packageID: package.id, locale: locale)
+                }
+            } else {
+                SettingsPackageStatusControls(
+                    appState: appState,
+                    models: models,
+                    id: package.id,
+                    locale: locale,
+                    prominentDownload: false
+                )
+            }
+        }
     }
 
     private var sttSection: some View {
@@ -166,10 +215,26 @@ struct SettingsPackageStatusControls: View {
     }
 
     var body: some View {
-        if let progress = status.downloadProgress {
+        if case .downloading(let transfer) = status {
             // Shared progress controls for Ultra and cleanup packages.
-            ProgressView(value: progress)
-            Text(String(format: L10n.t(prepareLabel ? "package.preparing" : "package.downloading", locale: locale), Int(progress * 100)))
+            if let progress = transfer.fraction {
+                ProgressView(value: progress)
+                Text(String(format: L10n.t(prepareLabel ? "package.preparing" : "package.downloading", locale: locale), Int(progress * 100)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                // No honest denominator: show transferred bytes instead of inventing a percent.
+                ProgressView()
+                Text(String(
+                    format: L10n.t("package.downloading_bytes", locale: locale),
+                    ByteCountFormatter.string(fromByteCount: transfer.receivedBytes, countStyle: .file)
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        } else if case .verifying = status {
+            ProgressView()
+            Text(L10n.t("package.verifying", locale: locale))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -187,7 +252,7 @@ struct SettingsPackageStatusControls: View {
                         models.download(id)
                     }
                 }
-            case .downloading:
+            case .downloading, .verifying:
                 Button(L10n.t("package.cancel", locale: locale)) {
                     models.cancelDownload(id)
                 }
@@ -216,11 +281,19 @@ struct SettingsPackageStatusControls: View {
         switch status {
         case .notDownloaded:
             return L10n.t(prepareLabel ? "package.not_prepared" : "package.not_downloaded", locale: locale)
-        case .downloading(let progress):
+        case .downloading(let transfer):
+            if let progress = transfer.fraction {
+                return String(
+                    format: L10n.t(prepareLabel ? "package.preparing" : "package.downloading", locale: locale),
+                    Int(progress * 100)
+                )
+            }
             return String(
-                format: L10n.t(prepareLabel ? "package.preparing" : "package.downloading", locale: locale),
-                Int(progress * 100)
+                format: L10n.t("package.downloading_bytes", locale: locale),
+                ByteCountFormatter.string(fromByteCount: transfer.receivedBytes, countStyle: .file)
             )
+        case .verifying:
+            return L10n.t("package.verifying", locale: locale)
         case .ready:
             return L10n.t("package.status.ready", locale: locale)
         case .failed(let message):

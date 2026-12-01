@@ -3,7 +3,7 @@
 ## Local (developer)
 
 - OS: macOS 14+ (Apple Silicon preferred)
-- Runtime: Swift / **Xcode 15+ (full Xcode.app)**
+- Runtime: Swift / **full Xcode with Swift 6.3+** (verified locally with Xcode 27.2 / Swift 6.4.2). The pinned `mlx-swift-lm` 3.32.3 requires a Swift 6.2 manifest, and its `mlx-swift` 0.32.3 dependency requires Swift tools 6.3 with `experimentalCGen`, so Xcode 15+ is no longer sufficient. Deployment target stays macOS 14.0; building with a 14.0 target is not the same as running on a real macOS 14 system.
 - Package manager: Swift Package Manager (via Xcode); app project via XcodeGen (`macos/project.yml`)
 - App sources: `macos/CarrotType/`
 - Generate project:

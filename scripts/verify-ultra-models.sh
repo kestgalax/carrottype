@@ -7,6 +7,8 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 swiftc -parse-as-library \
   "$TASK_ROOT/macos/CarrotType/Services/LegacySTTStorage.swift" \
   "$TASK_ROOT/macos/CarrotType/Models/DictationModelPolicy.swift" \
+  "$TASK_ROOT/macos/Shared/DictationRules.swift" \
+  "$TASK_ROOT/macos/Shared/CleanupHelperProtocol.swift" \
   "$TASK_ROOT/macos/CarrotType/Models/ModelTypes.swift" \
   "$TASK_ROOT/macos/CarrotType/Models/BundledModelCatalog.swift" \
   "$TASK_ROOT/macos/CarrotType/Models/LanguageResolution.swift" \

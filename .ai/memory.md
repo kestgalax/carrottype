@@ -2,7 +2,88 @@
 
 Project memory lives in repository artifacts — not in chat transcripts.
 
-## Motion OS consumer removed — 2026-11-17
+## 0.13.0 combined translation/replacements release — 2026-12-01
+
+The owner directly ordered a stable release of combined product commit `b5ac24a` (R7 history plus
+the five exact-replacement commits) on a new worktree from published `origin/main` `5605671`.
+Stable was 0.12.0 (37), so the next free feature version is **0.13.0 (38)**. The release ships the
+optional Hy-MT3 Translate-only package, real MLX URLSession download progress and a Verifying phase,
+personal exact replacements that never reach an LLM, and the full-row removed-words/replacement
+editors. The production Release keeps `app.carrottype.macos`, the stable feed and the committed
+Sparkle key; the isolated `CarrotType Test` profile/archive is not released. Release notes are
+0.13.0 RU/EN with 0.12.0 archived unchanged into `ReleaseNotesHistory.json` (38 is current; history
+37…27 is contiguous). Verification, artifact hashes and publication status are in
+`docs/release-evidence-v0.13.0.md` and `docs/github-release-notes-v0.13.0.md`.
+
+## Optional Hy-MT3 Translate-only package — 2026-11-25
+
+Maintainer requested a separate test build that can translate a selection with Hy-MT3. Isolated
+branch `kestgalax/hy-mt3-translation` from `5605671`; docs amendment first (`80f3a90`), implementation
+`0f2dfc5`, UI fallback hint `8150eda`. Narrow ADR-012/018 amendment: one optional `cleanup.hy-mt3-1.8b-4bit` package through the
+existing helper, explicit per-binding `specializedModelID`, never a `CleanupMode`, never Custom,
+dictation, Smart or automatic fallback. `mlx-swift-lm` pinned 3.32.3 (mlx-swift 0.32.3), deployment
+target unchanged at 14.0; one API fix for `Generation.rejectedToolCall`. Helper protocol v4 adds
+`operation`/`targetCode`/`specializedModelID` and exact pinned-directory validation. Install validates
+config/quantization/shard sizes/weight SHA-256 before Ready; relaunch avoids re-hashing 1 GB. Real
+Swift smoke (six fixed synthetic cases) shows correct direction/EOS but retains semantic/gender errors
+(«пропуска»→tickets, «Синий папка», «акт»→report); Gemma is better on 4/6, Qwen3 0.6B clearly worse.
+Greedy is used; Tencent's sampling did not improve the fixed set. Signing: local signed Debug at
+`dist/.builds.noindex/Hy-MT3-Debug/CarrotType.app` only; no version bump, tag, merge, push or
+publication. Open: macOS 14 runtime, interactive UI/TCC/hotkey/capsule, real download/delete, cold
+latency/peak memory, independent review and user quality acceptance. [Spec](docs/specs/tasks/hy-mt3-translation.md).
+
+## Hy-MT3 review R2 — 2026-11-25
+
+Independent review of `5605671..33e2eb6` requested changes. Fixed in a separate commit: a missing
+explicit Hy choice now resolves to the binding's saved companion general mode (Gemma) before the
+Smart/Gemma order, and a temporary fallback never rewrites `cleanupMode` while
+`specializedModelID` stays saved. Hardened the pinned package: `LICENSE.txt`/`NOTICE` required,
+affine quantization asserted, file symlinks/escapes rejected, BOS 120000/EOS 120020/pad 120002 and
+template markers pinned offline. Cancel now forwards to the Hub task and normalizes the Xet
+`-999` cancellation, so the UI reports not-downloaded without a Ready marker; a fresh-cache real run
+cancelled after 3 s (9.6 MB partial), retried to Ready and deleted cleanly. The “Рекомендуется для
+перевода” hint is deliberately retained (explicit user request; role hint, not a quality claim).
+Fix commit `80722f2`; signed Debug in a new directory `dist/.builds.noindex/Hy-MT3-Debug-R2/`
+(host SHA-256 `84191556…55bd`); the first Debug stays untouched for parallel testing.
+Full evidence: `dist/.builds.noindex/Hy-MT3-Debug-R2/REPORT.md`. No publication/push.
+
+## Hy-MT3 review R3 — 2026-11-25
+
+R2 re-check approved the Debug and left one Low race: Cancel during the post-download SHA could
+publish `.ready`/`.hub-revision` while the UI showed not-downloaded. R3 removes marker writes from
+the background downloader and publishes readiness in one main-actor commit (`.ready` + pinned
+`.hub-revision`) serialized with `cancelDownload`, bound to a per-package generation; SHA/validation
+check cancellation per chunk; Cancel only acts on an active download and is a no-op after commit;
+both markers are required for Ready; partial weights remain for explicit Retry. The download e2e now
+sets a DEBUG-only validation delay and cancels exactly during validation, asserting no markers,
+successful Retry, no-op cancel after commit and clean Delete. Restored the lost newline in
+`CleanupHelperRequest`. Fix commit `9687e1c`; separate signed Debug:
+`dist/.builds.noindex/Hy-MT3-Debug-R3/CarrotType.app` (host SHA-256 `1c46dbef…2108`); R1/R2
+artifacts untouched. Full evidence: `dist/.builds.noindex/Hy-MT3-Debug-R3/REPORT.md`.
+No publication/push.
+
+## Hy-MT3 R4 — download progress from real URLSession bytes — 2026-11-25
+
+Issue #8: a fresh 1 GB Hy cache showed 0 % for ~508 s because the only sources were the aggregate
+Hub `Progress` and a disk estimate, while `URLSessionDownloadTask` keeps its body in a temporary file
+until EOF. Each MLX attempt now creates its own foreground `URLSession`/`HubClient` through a factory
+kept for `debug-profile-isolation` (#9) and samples that session's download tasks every 200 ms
+(200/206 only, original repo path before the CDN redirect, current revision; a Range offset applies
+only with a confirmed `Content-Range`; per-file maxima survive a task leaving `allTasks`; verified
+same-revision files merge by path via max). `ModelManager` takes the maximum of session bytes,
+aggregate Hub fraction and destination-only disk fallback, never their sum; the visible percent is
+monotonic, published only on a changed whole percent, capped at 99 % until the Ready commit, and when
+no honest denominator exists it shows bytes without a percent. Transfer ends in a distinct
+`.verifying` phase before SHA/size validation; late callbacks are ignored; Cancel stays active through
+verification; generation invalidation protects a newer Retry, which also waits for the old writer.
+Comments/spec now say Retry is a new attempt and no partial-weight reuse is promised.
+
+Evidence: loopback `--fixture-download` and real Hy HTTPS `--real-download-progress` runs and the R3
+`--download-e2e` were completed on the build immediately before the last `ModelManager` edit; the
+final tree has a successful arm64 Debug build and base check output only. The repeat e2e on the final
+tree was interrupted after staging/signing the temporary app (no check output) and must be rerun in a
+separate session. No merge, publication, push or production-ID artifact.
+
 
 Maintainer asked to drop Motion OS from the CarrotType repo after 0.12.0 shipped without a demo
 («без демо»). Removed `motion/`, `motion.config.json`, `scripts/run-motion.mjs`,
