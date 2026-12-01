@@ -140,14 +140,15 @@ enum SpokenNumbersToDigits {
 
     private static func isChainSeparator(_ value: String) -> Bool {
         value.allSatisfy { character in
-            character.isWhitespace || ",;:—–-".contains(character)
+            character == " " || ",;:—–-".contains(character)
         }
     }
 
-    /// Words inside one number may be separated by spaces or a hyphen only. A comma or other
-    /// punctuation ends the number, so `четыре, двадцать` stays two separate values.
+    /// Words inside one number may be separated by an ordinary space or a hyphen only. Newlines,
+    /// tabs and other punctuation end the number, so `двадцать\n\nтри` and `четыре, двадцать`
+    /// stay separate values.
     private static func isCompoundSeparator(_ value: String) -> Bool {
-        value.allSatisfy { $0.isWhitespace || $0 == "-" || $0 == "‑" || $0 == "‐" }
+        value.allSatisfy { $0 == " " || $0 == "-" || $0 == "‑" || $0 == "‐" }
     }
 
     private static func canContinue(_ words: [Word], at index: Int, after start: Int) -> Bool {

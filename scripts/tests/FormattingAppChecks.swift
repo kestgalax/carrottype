@@ -197,6 +197,9 @@ private struct DisclosureProbeView: View {
             ("two million. Three dogs", "2000000. 3 dogs", CleanupMode.off),
             ("сто тысяч, два яблока", "100000, 2 яблока", CleanupMode.off),
             ("one hundred and apples", "100 and apples", CleanupMode.off),
+            ("двадцать\n\nтри", "20\n\n3", CleanupMode.off),
+            ("сто тысяч\n\nдва яблока", "100000\n\n2 яблока", CleanupMode.off),
+            ("two million\n\nthree dogs", "2000000\n\n3 dogs", CleanupMode.off),
             ("see https://a.com now", "see https://a.com now", CleanupMode.off),
             ("code `x` here", "code `x` here", CleanupMode.off),
             ("email user@a.com thanks", "email user@a.com thanks", CleanupMode.off),
@@ -218,7 +221,7 @@ private struct DisclosureProbeView: View {
         }
         state.dictationRules = DictationRules()
         precondition(!DictationRules.load(defaults: defaults).numbersAsDigits)
-        print("PASS actual numbers-as-digits trial: persisted flag, RU dot version, EN no-marker/protected and multi-scale cases, Light first-letter and reset default off")
+        print("PASS actual numbers-as-digits trial: persisted flag, RU dot version, EN no-marker/protected/multi-scale/boundary/newline cases, Light first-letter and reset default off")
         var replacementRules = DictationRules()
         replacementRules.replacements = [
             DictationReplacement(id: "p1", trigger: "каррот тайп", replacement: "CarrotType"),
