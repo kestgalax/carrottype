@@ -12,8 +12,15 @@ personal exact replacements that never reach an LLM, and the full-row removed-wo
 editors. The production Release keeps `app.carrottype.macos`, the stable feed and the committed
 Sparkle key; the isolated `CarrotType Test` profile/archive is not released. Release notes are
 0.13.0 RU/EN with 0.12.0 archived unchanged into `ReleaseNotesHistory.json` (38 is current; history
-37…27 is contiguous). Verification, artifact hashes and publication status are in
-`docs/release-evidence-v0.13.0.md` and `docs/github-release-notes-v0.13.0.md`.
+37…27 is contiguous). Published stable/latest 2026-12-01T09:51:19Z from tag `v0.13.0` / `95dbb36`,
+PR #43; DMG `0bb30084…bab06`, ZIP `548fff96…de5e63`, appcast `9bdc3714…11c9`. Public anonymous
+bytes, version 0.13.0 (38), enclosure URL/length and both Sparkle signatures were verified.
+ADR-012 has a separate 2026-12-01 amendment lifting only the Test-only gate for this release.
+During CI, two test-harness issues were fixed without app changes: native SwiftUI host probes now
+skip under headless `CI`, and the formatting harness disables Sparkle because direct `AppState`
+construction otherwise showed the “Unable to Check For Updates” modal for a feed-less fixture.
+Verification, hashes and limits are in `docs/release-evidence-v0.13.0.md` and
+`docs/github-release-notes-v0.13.0.md`.
 
 ## Optional Hy-MT3 Translate-only package — 2026-11-25
 

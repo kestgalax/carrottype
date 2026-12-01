@@ -152,13 +152,15 @@ the repo.
 
 ## Current product status (2026-12-01)
 
-**Release 0.13.0 (38)** combines the optional **Hy-MT3** package for “Translate selection”, real
-MLX download progress with a Verifying phase, personal exact dictation replacements that never
-reach the local model, and improved full-row editors for removed words and replacement pairs. The
-Hy package is explicit, optional and Translate-only; it is never a dictation mode or automatic
-fallback, and its translation quality is not guaranteed. The production Release keeps the normal
-bundle ID, profile, stable feed and Sparkle key; the isolated `CarrotType Test` archive is not a
-release asset. **0.12.0 (37)** remains the prior stable release.
+**Release 0.13.0 (38)** is published stable/latest since 2026-12-01
+([release](https://github.com/kestgalax/carrottype/releases/tag/v0.13.0), tag `v0.13.0` / `95dbb36`).
+It combines the optional **Hy-MT3** package for “Translate selection”, real MLX download progress
+with a Verifying phase, personal exact dictation replacements that never reach the local model, and
+improved full-row editors for removed words and replacement pairs. The Hy package is explicit,
+optional and Translate-only; it is never a dictation mode or automatic fallback, and its
+translation quality is not guaranteed. The production Release keeps the normal bundle ID, profile,
+stable feed and Sparkle key; the isolated `CarrotType Test` archive is not a release asset.
+**0.12.0 (37)** remains the prior stable release.
 
 ## Personal exact dictation replacements — pre-release prototype (2026-11-25)
 

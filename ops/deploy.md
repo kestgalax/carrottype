@@ -304,3 +304,45 @@ release. No published asset, installed app, user data or private key was modifie
 Maintainer asked to review the locale/quit-install Debug fix and publish if acceptable. Coordinator reviewed and accepted Debug `f0cff02` (evidence `7633120`) on `kestgalax/update-locale-quit-fix-2`, authorized **0.11.1 (36)** because stable was already 0.11.0 (35). Application behavior remained frozen; release metadata `d719170` and release evidence `5bc877b` change only version/build, release notes/history and documentation. Stable/latest **0.11.1 (36)** published 2026-11-12T00:10:38Z; tag `v0.11.1` / `5bc877b`, PR [#33](https://github.com/kestgalax/carrottype/pull/33) merged as `17ab70d`. Hosted `macOS checks` **43124371738 passed** on the checked head `5bc877b`; private hosted AIDOS was explicitly skipped, no hosted governance success claimed.
 
 Clean arm64 Release build; Finder layout again returned `-1743`, so the checksum-verified published 0.11.0 DMG (`f231d29d…`, 23,830,560 bytes) was reused as the installer filesystem template with unchanged `.DS_Store`/background/layout/Applications link. Final DMG `hdiutil verify` VALID; mounted app 0.11.1 (36), deep-strict valid, helper/MLX present, no weights. Signed ZIP/appcast and downloaded draft/public assets passed signatures, identity, version, lengths, URLs and digests. Isolated candidate-code A35→B36 install and negative scenarios passed; native public probe (isolated build-35 identity, production key) found the update without installing. Draft gate `/tmp/verify-draft-0111.log`, public gate `/tmp/verify-published-0111.log`, probe `dist/public-native-0.11.1.log`. Published assets are immutable. Self-signed/unnotarized posture and independent device/IME/VoiceOver/TCC/network limits remain; no installed app, user preferences/models/login items or private keys were changed or exported. Next: collect feedback on update-language and install-on-quit behavior; no further stage selected.
+
+## 0.13.0 publication closeout — 2026-12-01 (Moscow)
+
+The owner directly ordered a stable release of the combined product commit `b5ac24a` (R7 history
+plus five exact-replacement commits) from updated `origin/main` `5605671`. Stable was 0.12.0 (37),
+so the next feature version is **0.13.0 (38)**: optional Hy-MT3 Translate-only package, real MLX
+URLSession download progress with a Verifying phase, personal exact replacements without the LLM,
+and full-row removed-words/replacement editors. ADR-012 gained a separate 2026-12-01 amendment
+lifting only the former Test-only gate for this release; all other Hy-MT3 rules remain.
+
+Branch `kestgalax/release-0.13.0`; final tested head `5be60f7`, PR
+[#43](https://github.com/kestgalax/carrottype/pull/43) merged as `95dbb36`, tag `v0.13.0`. PR-head
+`macOS checks` [46615871478](https://github.com/kestgalax/carrottype/actions/runs/46615871478) and
+merge-head [46617756233](https://github.com/kestgalax/carrottype/actions/runs/46617756233) passed;
+private hosted AIDOS was skipped. Independent review requested ADR/notes corrections on `b7a5f8c`;
+they were fixed in `90b8129`, and the coordinator cleared continuation on green `5be60f7`.
+
+Clean arm64 Release build. Finder layout returned `-1743` again, so the checksum-verified 0.12.0
+DMG (`f9431641…4497`, 23,861,036 bytes) was reused as the installer filesystem template:
+`CarrotType.app` replaced with `ditto`, `.DS_Store`/background hashes unchanged, transient
+`.fseventsd` removed. Final DMG `hdiutil verify` VALID; mounted app 0.13.0 (38) with
+`app.carrottype.macos`, deep/strict signature valid, host + `CarrotTypeCleanupHelper` +
+`mlx-swift_Cmlx.bundle` present, no weights. Signed ZIP `CarrotType-0.13.0-38.zip` and RU/EN inline
+`appcast.xml` prepared with `prepare-update.py --previous-build 37` (key stayed in Keychain).
+Artifacts: DMG `0bb30084…bab06` (25,594,044 B), ZIP `548fff96…de5e63` (25,740,036 B), appcast
+`9bdc3714…11c9` (54,540 B).
+
+Draft gate `verify-update-release.py --tag v0.13.0 --previous-build 37` passed
+(`dist/verify-draft-0.13.0.log`); downloaded draft assets matched local bytes. Release published as
+stable/latest (not draft, not prerelease) 2026-12-01T09:51:19Z with only DMG, signed ZIP and
+appcast — no `CarrotType Test` or demo asset. The `--published` gate passed
+(`dist/verify-published-0.13.0.log`), and anonymous downloads returned the same lengths and SHA-256.
+The public appcast reports 0.13.0 (38) with the versioned ZIP URL and valid signatures; the public
+DMG is VALID and its mounted app passes deep/strict codesign. Hashes and full limits:
+`docs/github-release-notes-v0.13.0.md`, `docs/release-evidence-v0.13.0.md`.
+
+Two test-harness-only CI issues were fixed without rebuilding artifacts: native SwiftUI host probes
+skip on headless `CI`, and the formatting harness disables Sparkle because direct `AppState`
+construction otherwise showed “Unable to Check For Updates” for a feed-less fixture. Production and
+normal Test/fixture app behavior were unchanged. Self-signed/unnotarized posture remains; no
+interactive GUI/TCC/microphone/capsule/VoiceOver/macOS-14 or real model-download UI acceptance is
+claimed. No installed app, user data, published asset or private key was modified or exported.
