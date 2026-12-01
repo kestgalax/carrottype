@@ -213,6 +213,12 @@ actor TypedFailureEngine: CleanupEngine {
             ("four point twenty five", "4.25"),
             ("four point zero five", "4.05"),
             ("three thousand two hundred and six", "3206"),
+            ("one thousand two cats", "1002 cats"),
+            ("one thousand, two cats", "1000, 2 cats"),
+            ("two million. Three dogs", "2000000. 3 dogs"),
+            ("сто тысяч, два яблока", "100000, 2 яблока"),
+            ("one hundred and six", "106"),
+            ("one hundred and apples", "100 and apples"),
             ("one million two hundred thousand", "1200000"),
             ("one million two hundred thirty four thousand five hundred sixty seven", "1234567"),
             ("the second option", "the second option"),
@@ -244,6 +250,17 @@ actor TypedFailureEngine: CleanupEngine {
             precondition(actual == expected, "Numbers mismatch: \(input) → \(actual), expected \(expected)")
             let twice = numberFormatting(actual)
             precondition(twice == actual, "Numbers must be idempotent: \(input) → \(actual) → \(twice)")
+        }
+        for (input, expected) in [
+            ("one thousand, two cats", "1000, 2 cats"),
+            ("two million. Three dogs", "2000000. 3 dogs"),
+            ("сто тысяч, два яблока", "100000, 2 яблока"),
+            ("one hundred and apples", "100 and apples"),
+        ] {
+            let result = try await DictationFormatting.perform(text: input, mode: .off, directory: nil,
+                engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: numbers)
+            precondition(result.text == expected,
+                         "Pipeline numbers mismatch: \(input) → \(result.text), expected \(expected)")
         }
         for mode in [CleanupMode.off, .light] {
             let expected = mode == .off ? "версия четыре точка двадцать" : "Версия четыре точка двадцать"

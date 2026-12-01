@@ -218,6 +218,12 @@ enum SpokenNumbersToDigits {
         var consumed = false
         var lastScale = Int.max
         while true {
+            guard cursor < words.count else { return consumed ? (total, cursor) : nil }
+            // A fragment after a scale may continue only across a space/hyphen. A comma or
+            // sentence boundary starts a new value: `one thousand, two cats` ≠ 1002 cats.
+            if cursor != index, !isCompoundSeparator(words[cursor].separatorBefore) {
+                return consumed ? (total, cursor) : nil
+            }
             var groupValue: Int?
             var groupEnd = cursor
             if let part = group(words, cursor) {
@@ -261,17 +267,8 @@ enum SpokenNumbersToDigits {
         let lower = words[index].lower
 
         if lower == "hundred" {
-            var total = 100
-            var cursor = index + 1
-            if canContinue(words, at: cursor, after: index), words[cursor].lower == "and" {
-                cursor += 1
-            }
-            if canContinue(words, at: cursor, after: index),
-               let part = englishBelowHundred(words, at: cursor) {
-                total += part.value
-                cursor = part.next
-            }
-            return (total, cursor)
+            let remainder = englishHundredRemainder(words, at: index + 1, after: index)
+            return (100 + remainder.value, remainder.next)
         }
 
         guard let value = englishBelowTwenty[lower] else {
@@ -290,19 +287,31 @@ enum SpokenNumbersToDigits {
 
         if canContinue(words, at: index + 1, after: index),
            words[index + 1].lower == "hundred" {
-            var total = value * 100
-            var cursor = index + 2
-            if canContinue(words, at: cursor, after: index), words[cursor].lower == "and" {
-                cursor += 1
-            }
-            if canContinue(words, at: cursor, after: index),
-               let part = englishBelowHundred(words, at: cursor) {
-                total += part.value
-                cursor = part.next
-            }
-            return (total, cursor)
+            let remainder = englishHundredRemainder(words, at: index + 2, after: index)
+            return (value * 100 + remainder.value, remainder.next)
         }
         return (value, index + 1)
+    }
+
+    /// The tail after `hundred`. `and` is consumed only when a valid number follows it, so
+    /// `one hundred and apples` keeps its `and` instead of silently dropping it.
+    private static func englishHundredRemainder(
+        _ words: [Word], at index: Int, after start: Int
+    ) -> (value: Int, next: Int) {
+        var cursor = index
+        if canContinue(words, at: cursor, after: start), words[cursor].lower == "and" {
+            let afterAnd = cursor + 1
+            guard canContinue(words, at: afterAnd, after: start),
+                  let part = englishBelowHundred(words, at: afterAnd) else {
+                return (0, cursor)
+            }
+            return (part.value, part.next)
+        }
+        if canContinue(words, at: cursor, after: start),
+           let part = englishBelowHundred(words, at: cursor) {
+            return (part.value, part.next)
+        }
+        return (0, cursor)
     }
 
     private static func englishBelowHundred(_ words: [Word], at index: Int) -> (value: Int, next: Int)? {

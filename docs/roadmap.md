@@ -23,6 +23,8 @@ including leading/trailing spaces around protected spans. One conservative deter
 handles RU and EN; FluidAudio's NeMo ITN is deliberately not used because it also rewrites times,
 currency, ordinals and adjacent cardinals outside v1 scope. A dotted component may contain adjacent
 digit words (`ноль пять` → `05`, `двадцать ноль пять` → `2005`); without a dot they stay separate.
+Commas and sentence boundaries end a value (`one thousand, two cats` → `1000, 2 cats`), and the
+English `and` survives when no valid number follows it (`one hundred and apples`).
 Settings → Dictation → Formatting rules shows the toggle and hint in the exact controls.
 
 Verification: `scripts/verify-formatting-rules.sh` (default/legacy decode, RU/EN cardinals and
