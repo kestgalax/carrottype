@@ -1,7 +1,8 @@
 # CarrotType 0.13.0 (38) — release notes and checksums
 
-Published stable/latest from tag `v0.13.0`. This file is filled from the verified release assets; see
-[release evidence](release-evidence-v0.13.0.md) for the check manifest.
+Candidate release notes and checksums for the upcoming stable/latest tag `v0.13.0`; this file was
+prepared before the GitHub Release was published. It is filled from the verified local release
+assets; see [release evidence](release-evidence-v0.13.0.md) for the check manifest.
 
 ## Artifacts
 

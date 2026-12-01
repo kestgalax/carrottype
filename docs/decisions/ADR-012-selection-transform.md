@@ -86,3 +86,19 @@ The R2 re-check approved the Debug but recorded a narrow Low race: a Cancel that
 - SHA-256 and validation check cancellation cooperatively per chunk; a canceled or superseded task cannot publish readiness or clear a newer operation. Cancel acts only on an active download; canceling an already committed/installed package is a no-op and never removes markers or files.
 - A partial package remains on disk for explicit Retry (Hub resume); weights are never deleted by Cancel.
 - `.ready` + `.hub-revision` are both required for a Ready Translate-only package, so either marker alone is not treated as installed.
+
+### 2026-12-01 amendment — Test-only lifted for stable 0.13.0
+
+The owner directly ordered the combined product set, including Hy-MT3, to be prepared and published
+as stable CarrotType **0.13.0 (38)**. This amendment supersedes only point 7 of the 2026-11-25
+Hy-MT3 amendment, and only for that release: the optional Translate-only package is approved for
+the production Release, public tag, signed appcast and stable update feed.
+
+Every other rule of the 2026-11-25 amendment remains in force: explicit Translate-only choice,
+no recommendation badge or quality claim, never a `CleanupMode`, dictation/formatting/Smart/Custom
+mode or automatic fallback, helper protocol v4, pinned revision/artifact checks and the helper path
+jail, and unchanged saved bindings and storage semantics. The original experiment and its
+Debug-only evidence are not rewritten: “test build only” was a stage gate, and this section records
+the owner-authorized removal of that gate for 0.13.0.
+
+No further package, target language or later release is authorized by this amendment.
