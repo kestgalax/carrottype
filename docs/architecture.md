@@ -142,6 +142,53 @@ Business tone has a separate prompt but the same helper/purpose and content guar
 
 The optional `lowercaseFirstLetter` control is another final exact operation: only the first prose letter changes; the rest retains case. Protected starts stay unchanged, full-prose lowercase takes precedence, old saved settings default this new key false. No helper prompt or transform change.
 
+### Personal exact dictation replacements — pre-release prototype (2026-11-25)
+
+Settings → Dictation → **Formatting rules** keeps the single outer section heading. The former
+inner "Exact controls" heading is removed; its useful model-independent hint appears once in the
+section footer with explicit scope. **Always remove words (N)** and **Personal replacements (N)** are
+two independent `FullRowDisclosureGroupStyle` rows: both start collapsed even with non-empty lists,
+show a live count, toggle from the chevron/title/empty header space, and may be open together. Their
+bodies are separate siblings, so fields, Add/Delete, selection, Return/Escape and other controls
+keep their own actions. The Text actions pane is unchanged here.
+
+The words body is a native list editor: one rounded word field plus a bordered **Add** button in the
+same row, Return/click adding one whole word, clearing the field and keeping focus; added words
+appear as compact removable chips. Empty, duplicate, multi-word/symbol, 32-word and 500-character
+cases are rejected without polluting the list. The persisted comma/newline `removedWords` contract
+and existing exact-word removal are unchanged; old lists still load and display.
+
+`DictationRules` also carries an ordered bounded list of literal `id`/`trigger`/`replacement` pairs
+inside the existing `carrottype.dictationRules.v1` JSON (64 pairs, 128 trigger graphemes, 256
+replacement graphemes). Legacy payloads default the field to empty; malformed rows are dropped
+individually without resetting other saved rules, the first canonical duplicate wins, ids become
+unique in memory, and loading never rewrites the profile. When **Personal replacements** is expanded,
+the **Recognized → Insert** create row and **Add** are immediately available; click/Return with two
+valid fields appends one pair, clears the fields and returns focus to the first. Existing pairs
+retain inline edit/cancel/delete and the previous validation. Collapsing/reopening either section or
+switching between them does not discard the create draft; only an explicit edit cancel clears that
+edit. Reset also clears both lists and says so.
+
+Matching is grapheme-based over NFC + fixed-locale Unicode case folding. Runs of Tab/Unicode Zs are
+interchangeable inside a trigger; punctuation is literal; the trigger must start and end with a
+letter or digit. Boundaries reject adjacent letters, marks, numbers, underscore, the two apostrophes
+and the three hyphen variants; em dashes and quotes are boundaries. Code and recognized URL/email
+spans stay protected. An explicitly entered technical identifier is matchable when it equals the
+whole protected technical span or is contained in a longer explicit trigger; a longer identifier
+still blocks a shorter trigger (`fox` does not change `foo.fox`). Triggers containing a recognized
+URL, email or backtick are rejected in validation with a visible boundary explanation rather than
+saved as a silent no-op. Earliest start, then longest range, non-overlap and first-valid-duplicate
+selection are deterministic; restored values are never rescanned.
+
+Explicit word removal runs first, then triggers are located and replaced by session-only technical
+tokens before Light/model formatting. Exact case/final-period controls run on that tokenized text,
+and one-pass slice assembly writes the literal replacement afterwards. The helper receives no pair
+list (and rejects one if present). The host rejects a model result that drops, duplicates,
+reorders, recases or moves a token into protected code/URL, shows the existing visible Light fallback
+with the `rejected` reason, and never exposes tokens or pairs in UI, logs, pasteboard, history or
+statistics. Off, Light and model paths therefore insert the exact right-hand side while surrounding
+prose still follows the exact controls. Live draft, Translate/Custom and generic text insertion are
+unchanged; there is no new engine, dependency, network sink, permission or learning.
 
 ## Launch at login — 0.8.1 (ADR-019)
 

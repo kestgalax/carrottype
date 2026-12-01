@@ -44,15 +44,43 @@ enum DictationFormatting {
         try Task.checkCancellation()
         let rules = rules.normalized
         let source = ExactDictationRules.removeWords(text, rules: rules)
+        // Personal triggers are located before base cleanup/model work and represented by
+        // session-only technical tokens. The literal replacement value never enters that work.
+        let matches = ExactDictationRules.replacementMatches(in: source, rules: rules)
+        let marking = ExactDictationRules.markingReplacements(in: source, matches: matches)
+        let markedSource = marking?.text ?? source
+
+        func lightFallback() async throws -> (text: String, actual: CleanupMode) {
+            let candidate = try await lightEngine.cleanup(
+                text: markedSource, mode: .light, modelDirectory: nil, instructions: nil)
+            try Task.checkCancellation()
+            if let marking {
+                return ExactDictationRules.verifies(candidate, marking: marking)
+                    ? (candidate, .light) : (markedSource, .off)
+            }
+            return (candidate, .light)
+        }
+
         func completed(_ cleaned: String, actual: CleanupMode, reason: FormattingFallbackReason?) -> FormattedDictation {
             var style = FormattingStyleOutcome.notRequested
+            // Both sides keep the same tokens, so a replacement itself is never mistaken for a rewrite.
             if rules.businessStyle && !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if !mode.usesMLXHelper { style = .unavailable }
                 else if reason != nil { style = .failed }
-                else if wording(cleaned) == wording(source) { style = .unchanged }
+                else if wording(cleaned) == wording(markedSource) { style = .unchanged }
                 else { style = .generated }
             }
-            return FormattedDictation(text: ExactDictationRules.apply(cleaned, rules: rules), formatting: FormattingOutcome(
+            let exact = ExactDictationRules.apply(cleaned, rules: rules)
+            let final: String
+            if let marking {
+                // Exact prose controls must not remove/alter tokens; if they somehow do, keep the
+                // verified pre-exact form rather than leaking markers or dropping a replacement.
+                let safe = ExactDictationRules.verifies(exact, marking: marking) ? exact : cleaned
+                final = ExactDictationRules.restoring(safe, marking: marking)
+            } else {
+                final = exact
+            }
+            return FormattedDictation(text: final, formatting: FormattingOutcome(
                 requestedMode: mode, actualMode: actual, fallbackReason: reason,
                 exactRulesApplied: ExactDictationRules.enabled(rules), style: style))
         }
@@ -65,8 +93,16 @@ enum DictationFormatting {
             reason = .modelUnavailable
         } else {
             do {
-                let cleaned = try await engine.formatDictation(text: source, mode: mode, modelDirectory: directory, rules: rules)
+                let cleaned = try await engine.formatDictation(
+                    text: markedSource, mode: mode, modelDirectory: directory,
+                    rules: rules.withoutPersonalReplacements)
                 try Task.checkCancellation()
+                if let marking, !ExactDictationRules.verifies(cleaned, marking: marking) {
+                    // Token corruption/reordering/relocation: discard the whole model result.
+                    reason = .rejected
+                    let fallback = try await lightFallback()
+                    return completed(fallback.text, actual: fallback.actual, reason: reason)
+                }
                 return completed(cleaned, actual: mode, reason: nil)
             } catch is CancellationError {
                 throw CancellationError()
@@ -77,8 +113,7 @@ enum DictationFormatting {
             }
         }
         try Task.checkCancellation()
-        let cleaned = try await lightEngine.cleanup(text: source, mode: .light, modelDirectory: nil, instructions: nil)
-        try Task.checkCancellation()
-        return completed(cleaned, actual: .light, reason: reason)
+        let fallback = try await lightFallback()
+        return completed(fallback.text, actual: fallback.actual, reason: reason)
     }
 }

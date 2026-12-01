@@ -28,9 +28,11 @@ actor QwenCleanupEngine: CleanupEngine {
     }
 
     func formatDictation(text: String, mode: CleanupMode, modelDirectory: URL?, rules: DictationRules) async throws -> String {
+        // Personal triggers are already tokenized in the host; the helper never needs the pair list.
         try await run(
             text: text, mode: mode.rawValue, modelDirectory: modelDirectory,
-            instructions: nil, operation: .dictation, rules: rules.normalized
+            instructions: nil, operation: .dictation,
+            rules: rules.normalized.withoutPersonalReplacements
         )
     }
 

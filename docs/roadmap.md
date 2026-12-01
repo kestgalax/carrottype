@@ -2,13 +2,13 @@
 
 ## Current Status
 
-- Status as of: 2026-11-25 (Europe/Moscow).
-- Active work: **isolated manual-test Debug profile** on branch `kestgalax/debug-profile-isolation` (see the 2026-11-25 section below). In parallel, the **optional Hy-MT3 Translate-only package** is implemented on branch `kestgalax/hy-mt3-translation` (base `5605671`, implementation tip `8150eda` (feature `0f2dfc5`)). `mlx-swift-lm` is pinned 3.32.3 for `hunyuan_v1_dense`; the catalog gains an optional `cleanup.hy-mt3-1.8b-4bit` package that can only be chosen explicitly for a Translate binding. Deliverable is a local signed Debug build at `dist/.builds.noindex/Hy-MT3-Debug/CarrotType.app` — no version bump, tag, merge, push or publication. Narrow amendment: [ADR-012](decisions/ADR-012-selection-transform.md). Task/results: [spec](specs/tasks/hy-mt3-translation.md).
+- Status as of: 2026-12-01 (Europe/Moscow).
+- Active work: **combined integration** on local branch `kestgalax/combined-translation-replacements-integration`, merging the R7 isolated manual-test history (`kestgalax/debug-profile-isolation`, `8d914e1`) with the five personal-replacement commits `1dfcb6d`…`b9def1a` from `kestgalax/exact-dictation-replacements`. The merge keeps the isolated Test profile, Hy-MT3 as an optional Translate choice without a recommendation badge, the normal manual-test hotkeys, real download progress, R7 full-row disclosures, both independent collapsed sections (removed words and personal replacements), the inline pair row and model-free replacements. Deliverable is a local signed `CarrotType Test.app` for owner manual checks — no version bump, tag, push, merge to main or publication.
 - Released: **0.12.0 (37)**, tag `v0.12.0` / `023242b`, published stable/latest 2026-11-16T21:06:13Z; previous stable **0.11.1 (36)** / `5bc877b`. Accepted application behavior for 0.11.1 stays frozen at `f0cff02`. PR [#41](https://github.com/kestgalax/carrottype/pull/41) merged as `f70a976`.
 - Authorized: none for a new app version. AIDOS stays **private maintainer tooling** — no public cross-promo from CarrotType; schema 2 / `contractVersion: 2` / domain specs remain deferred opt-in.
 - Blocked: none.
-- Last verified: published 0.12.0 evidence remains as recorded below; this change is docs/tooling removal only (no Swift).
-- Next action: land the Motion OS removal; then collect feedback on microphone priority/failover. No further implementation stage or version is selected. [Spec](specs/tasks/smart-mic-priority.md), [sheet design](superpowers/specs/2026-11-16-mic-priority-sheet-design.md).
+- Last verified: combined integration built as an arm64 Debug Test app, isolation verification passed, and targeted formatting/replacement regressions passed; owner manual translation, dictation and removal scenarios plus independent review remain separate.
+- Next action: owner manual checks on the combined Test app; no further implementation stage or version is selected. Historical mic-priority spec: [Spec](specs/tasks/smart-mic-priority.md), [sheet design](superpowers/specs/2026-11-16-mic-priority-sheet-design.md).
 
 ## Isolated manual-test Debug profile (2026-11-25)
 
@@ -54,6 +54,62 @@ The owner compared Hy-MT3 with Gemma manually: Gemma is better by meaning. Hy-MT
 Implemented on `kestgalax/debug-profile-isolation` from R6 `13be5a6`. One narrowly applied `FullRowDisclosureGroupStyle` in `Views/AppStyle.swift` replaces the native header hit area in the three inline disclosures: both `TransformBindingEditor` bindings (Text actions), the Dictation model-rules summary, and the formatting trial. The entire header row — chevron, label text, trailing chord/model metadata and empty space — is one standard plain `Button` that toggles the existing binding once; the arrow is decorative and hidden from accessibility, the button keeps the localized label plus a localized expanded/collapsed `accessibilityValue`, and `configuration.content` stays a separate sibling so body fields/buttons and neighbouring rows are outside the hit area. Existing behavior is unchanged: `Set<UUID>` expansion and auto-expand on add, hotkey capture cancellation on collapse/disappear, summary internal state, `$showTrial`, Reset, trial run/cancel, Model/HF/hotkey policy and architecture.
 
 Compile/build only: arm64 Debug `BUILD SUCCEEDED` and signed `dist/.builds.noindex/Manual-Hy-MT3-R7/CarrotType Test.app` (zip SHA-256 `a407b0d0…2cdf3e`), identity `app.carrottype.macos.manual-test`, debug flavor, no `SUFeedURL`/`SUPublicEDKey`, `codesign --verify --deep --strict` valid, self-signed `CarrotType Development`. Owner manual check remains: full-row mouse clicks in both states, body controls/hotkey capture cancellation, keyboard Tab/Space focus, and VoiceOver name/state on macOS 14; comparison to R6 geometry. No app/helper launch, GUI/TCC, Xcode tests, push, merge, tag or publication.
+
+## Personal exact dictation replacements — implementation for review (2026-11-25)
+
+Base: local `main` `5605671c95b881a71a4173573a600b1c59b915cc`; branch
+`kestgalax/exact-dictation-replacements`. Settings → Dictation → Exact controls gains a collapsed
+**Personal replacements (N)** row after removed words with literal add/edit/delete, Return/Save
+commit, Escape/Cancel and immediate delete; reset clears the list and says so. Pairs persist in the
+existing `carrottype.dictationRules.v1` payload, absent means empty, malformed rows are dropped
+per-element without resetting legacy rules, the first canonical duplicate wins, ids are made unique
+in memory, and load never rewrites the profile. Bounds: 64 pairs, 128 trigger graphemes, 256
+replacement graphemes; overflow is explained rather than truncated.
+
+Matching is NFC + fixed-locale Unicode case folding by grapheme, flexible Tab/Zs separators, literal
+punctuation, word boundaries, protected code/URL/email/technical ranges, earliest/longest
+non-overlapping selection and no rescan. Word removal runs first. Triggers become session-only tokens
+before Light/model work and the exact RHS is restored after the case/final-period controls; helper
+requests carry no pair list. A dropped/duplicated/reordered/recased/code-moved token rejects the
+model result to visible Light with `rejected`; tokens and pairs never reach UI/logs/history. Off,
+Light and model paths insert the literal RHS; live draft, Translate/Custom and delivery are
+unchanged. ADR-018 is amended; no new engine, dependency, network sink, permission or version.
+
+Verification on this branch: `scripts/verify-formatting-rules.sh` (persistence/limits, acceptance
+table, protected ranges, overlaps/chains, exact Off/Light/model RHS, token corruption fallback),
+`scripts/verify-formatting-app.py` (actual AppState trial/persistence/edit/delete/reset), setup and
+session-lifecycle regressions, native whole-Settings layout checks, and an arm64 Debug build.
+Independent test/review, real owner pairs and any release decision remain separate.
+
+Review fix (2026-11-25): an explicitly entered technical identifier such as `foo.bar`, `foo_bar` or
+`foo/bar` now matches when the whole protected technical span equals the trigger or is contained in
+a longer explicit trigger; URL/email/inline/fenced code and longer identifiers still block. Triggers
+containing a recognized URL, email or backtick are rejected in validation/UI instead of silently
+never matching. Add/Edit focuses the trigger field, Save has the default Return action and Cancel
+keeps Escape. Regressions also cover е≠ё, Cyrillic/Latin confusables, emoji adjacency, and model
+timeout/empty/recased/glued markers falling back to visible Light without marker leakage.
+
+UI follow-up (2026-11-26): the exact-rules block now uses the same full-header disclosure pattern
+as R7 `kestgalax/debug-profile-isolation`. Chevron, title/count and empty header space toggle the row;
+the body remains a separate sibling so pair editing, Add/Delete, text selection, Return/Escape and the
+trial editor keep their own actions. A native synthetic-hit-test regression covers chevron, label and
+empty space, repeat close and an independent body button; the Text actions pane was not changed.
+
+UI follow-up (2026-11-26): the duplicate inner **Exact controls** heading and its extra row/divider
+are removed; the one model-independent hint remains a secondary caption at the start of the exact
+rules. **Always remove these words** is now a native one-field + **Add** row with Return/click
+addition, focus retention and compact removable chips. Empty, duplicate, multi-word/symbol, 32-word
+and 500-character inputs are rejected visibly. The persisted comma/newline `removedWords` contract,
+old saved lists and removal logic are unchanged. A real anonymized-profile Settings snapshot is
+under `dist/.builds.noindex/RemovedWords-Native-Review/native/settings-dictation-ru-light-exact.png`.
+
+Expanded-sections follow-up (2026-11-26): **Always remove words (N)** and **Personal replacements
+(N)** are independent full-row disclosures that start collapsed even with saved content; both can be
+open together. The pair section exposes Recognized → Insert and + Add immediately, adds on
+click/Return with two valid fields, clears and refocuses the first field, and keeps editing/cancel/
+delete plus the existing validation and saved format. Create/edit drafts survive collapsing or
+switching sections. RU/EN collapsed and expanded screenshots at 720 pt are generated on anonymized
+settings: `dist/.builds.noindex/Sections-Native-Review/rules-fixture/rules-{ru,en}-{collapsed,expanded}.png`.
 
 ## Motion OS removed (2026-11-17)
 

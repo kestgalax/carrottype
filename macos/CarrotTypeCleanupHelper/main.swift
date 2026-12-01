@@ -109,8 +109,10 @@ let hasInstructions = request.instructions?.isEmpty == false
 let specialized = request.specializedModelID?.trimmingCharacters(in: .whitespacesAndNewlines)
 let hasSpecialized = !(specialized?.isEmpty ?? true)
 
+// Personal replacement pairs stay in the host; the helper must never receive them.
 guard (request.dictationRules?.customRules.count ?? 0) <= DictationRules.customLimit,
-      (request.dictationRules?.removedWords.count ?? 0) <= 500
+      (request.dictationRules?.removedWords.count ?? 0) <= 500,
+      request.dictationRules?.replacements.isEmpty != false
 else { failInvalid() }
 
 switch request.operation {
