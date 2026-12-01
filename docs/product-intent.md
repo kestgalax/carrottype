@@ -152,15 +152,15 @@ the repo.
 
 ## Current product status (2026-12-01)
 
-**Release 0.13.0 (38)** is published stable/latest since 2026-12-01
-([release](https://github.com/kestgalax/carrottype/releases/tag/v0.13.0), tag `v0.13.0` / `95dbb36`).
-It combines the optional **Hy-MT3** package for “Translate selection”, real MLX download progress
-with a Verifying phase, personal exact dictation replacements that never reach the local model, and
-improved full-row editors for removed words and replacement pairs. The Hy package is explicit,
-optional and Translate-only; it is never a dictation mode or automatic fallback, and its
-translation quality is not guaranteed. The production Release keeps the normal bundle ID, profile,
-stable feed and Sparkle key; the isolated `CarrotType Test` archive is not a release asset.
-**0.12.0 (37)** remains the prior stable release.
+**Release 0.14.0 (39)** is published stable/latest since 2026-12-01
+([release](https://github.com/kestgalax/carrottype/releases/tag/v0.14.0), tag `v0.14.0` / `4cb4723`).
+It adds the optional exact dictation rule **“Числа цифрами” / Numbers as digits**: spoken cardinals
+become digits, an explicit `точка` / `dot` / `point` forms versions, and adjacent numbers without a
+marker stay separate. The rule is off by default, works in Off/Light/model formatting, and leaves
+code, links, email addresses and the existing exact/replacement controls untouched. The production
+Release keeps the normal bundle ID, profile, stable feed and Sparkle key; the isolated
+`CarrotType Test` archive is not a release asset. **0.13.0 (38)** remains the prior stable release
+with Hy-MT3, download progress and personal replacements.
 
 ## Personal exact dictation replacements — pre-release prototype (2026-11-25)
 

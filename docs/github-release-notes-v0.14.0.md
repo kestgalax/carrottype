@@ -1,8 +1,10 @@
 # CarrotType 0.14.0 (39) — release notes and checksums
 
-Prepared for stable publication from `main` after PR
-[#44](https://github.com/kestgalax/carrottype/pull/44). Hashes below are the local prepared assets;
-the release evidence manifest records the draft and public gates before this file is finalized.
+Published stable/latest on 2026-12-01 from tag `v0.14.0` (commit `4cb4723`), release PR
+[#45](https://github.com/kestgalax/carrottype/pull/45) and feature PR
+[#44](https://github.com/kestgalax/carrottype/pull/44). Release:
+<https://github.com/kestgalax/carrottype/releases/tag/v0.14.0>. Hashes below match the published
+assets; see [release evidence](release-evidence-v0.14.0.md) for the check manifest.
 
 ## What’s new
 
@@ -36,6 +38,12 @@ versions still require the Privacy & Security step.
 
 ## Public verification
 
-Filled in after stable publication from the draft/public gates in
-[release evidence](release-evidence-v0.14.0.md). This build is self-signed and not notarized;
-interactive GUI, microphone, Accessibility and macOS 14 checks are not claimed by automation.
+Published stable/latest 2026-12-01T19:18:01Z. Anonymous downloads from
+`https://github.com/kestgalax/carrottype/releases/download/v0.14.0/` returned the exact DMG, ZIP and
+appcast lengths and SHA-256 above. The latest appcast reports 0.14.0 (39), points the enclosure to
+the versioned ZIP and passes both Sparkle `sign_update --verify` checks. The public DMG passed
+`hdiutil verify`; its mounted app reports `app.carrottype.macos`, 0.14.0 (39), and passes
+`codesign --verify --deep --strict` with Authority `CarrotType Development`. Full procedure and
+limits: [release evidence](release-evidence-v0.14.0.md). This build is self-signed and not
+notarized; interactive GUI, microphone, Accessibility and macOS 14 checks are not claimed by
+automation.

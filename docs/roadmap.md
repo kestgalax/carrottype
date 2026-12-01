@@ -3,16 +3,16 @@
 ## Current Status
 
 - Status as of: 2026-12-01 (Europe/Moscow).
-- Active work: opt-in spoken numbers as digits on a feature branch for PR review (2026-12-01); collect feedback on 0.13.0. AIDOS stays **private maintainer tooling** — no public cross-promo from CarrotType; schema 2 / `contractVersion: 2` / domain specs remain deferred opt-in.
-- Released: **0.13.0 (38)**, tag `v0.13.0` / `95dbb36`, stable/latest since 2026-12-01T09:51:19Z: optional Hy-MT3 Translate-only package, real MLX download progress with a Verifying phase, personal exact replacements without an LLM, and full-row rule editors. Production identity `app.carrottype.macos`; the `CarrotType Test` archive is not published. PR [#43](https://github.com/kestgalax/carrottype/pull/43) merged as `95dbb36`; release [v0.13.0](https://github.com/kestgalax/carrottype/releases/tag/v0.13.0). Previous stable **0.12.0 (37)** / `023242b` (PR [#41](https://github.com/kestgalax/carrottype/pull/41), `f70a976`).
-- Authorized: the owner directly ordered preparation and publication of the stable combined release on 2026-12-01 (version-specific). Independent review requested ADR/notes changes on `b7a5f8c`; they were fixed, and continuation was cleared on green `5be60f7`.
+- Active work: none for a new version; collect feedback on 0.14.0. AIDOS stays **private maintainer tooling** — no public cross-promo from CarrotType; schema 2 / `contractVersion: 2` / domain specs remain deferred opt-in.
+- Released: **0.14.0 (39)**, tag `v0.14.0` / `4cb4723`, stable/latest since 2026-12-01T19:18:01Z: opt-in exact dictation rule “Числа цифрами” / Numbers as digits. Production identity `app.carrottype.macos`; the `CarrotType Test` archive is not published. Release PR [#45](https://github.com/kestgalax/carrottype/pull/45) merged as `4cb4723`; feature PR [#44](https://github.com/kestgalax/carrottype/pull/44); release [v0.14.0](https://github.com/kestgalax/carrottype/releases/tag/v0.14.0). Previous stable **0.13.0 (38)** / `95dbb36` (PR [#43](https://github.com/kestgalax/carrottype/pull/43)).
+- Authorized: the owner directly ordered the production 0.14.0 release for item 18 on 2026-12-01; numbersAsDigits was already accepted through the frozen contract and PR #44.
 - Blocked: none.
-- Last verified: PR-head CI `46615871478` and merge-head CI `46617756233` passed; draft and published `verify-update-release.py` gates passed; anonymous public DMG/ZIP/appcast bytes, 0.13.0 (38) feed, enclosure URL/length and both Sparkle signatures match; public DMG is VALID and its app passes deep/strict codesign. Interactive GUI/TCC/microphone/model-download acceptance is not claimed; full evidence is in [release evidence](release-evidence-v0.13.0.md).
+- Last verified: release-PR CI `46721460853` and merge-head CI `46724513726` passed; local artifacts/signatures/draft/public gates passed; draft and published `verify-update-release.py` gates passed; anonymous public DMG/ZIP/appcast bytes, 0.14.0 (39) feed, enclosure URL/length and both Sparkle signatures match; public DMG is VALID and its app passes deep/strict codesign. Interactive GUI/TCC/microphone/model-download acceptance is not claimed; full evidence is in [release evidence](release-evidence-v0.14.0.md).
 - Next action: collect feedback; no next feature stage selected. Historical mic-priority spec: [Spec](specs/tasks/smart-mic-priority.md), [sheet design](superpowers/specs/2026-11-16-mic-priority-sheet-design.md).
 
 ## Opt-in spoken numbers as digits (2026-12-01)
 
-Implemented on `kestgalax/feat/numbers-as-digits` from `main` `28dba81`. `DictationRules` gains
+Implemented on `kestgalax/feat/numbers-as-digits` from `main` `28dba81`; merged in PR [#44](https://github.com/kestgalax/carrottype/pull/44) and shipped in 0.14.0 (39). `DictationRules` gains
 `numbersAsDigits` (missing key defaults **false**, legacy payloads unchanged). The exact rule runs in
 `DictationFormatting.perform` after explicit word removal and replacement tokenization, before
 Off/Light/model cleanup, and again on the final exact text. Scope is cardinals plus an explicit
@@ -39,6 +39,37 @@ idempotence, Off/Light/model ordering, pair protection) and `scripts/verify-form
 spaces, Light path, reset default off) pass, along with setup-formatting, dictation-reliability and
 ultra-model checks and an arm64 Debug build. Out of scope: phones,
 currency/dates, STT weights, GigaAM, transform bindings and guessing versions without a spoken dot.
+
+## 0.14.0 publication closeout — 2026-12-01 (Moscow)
+
+The owner ordered a production release for item 18 after the numbersAsDigits contract passed
+Tester/Reviewer and PR #44 merged as `e1d222d`. Stable was 0.13.0 (38), so the next feature version
+is **0.14.0 (39)**. Release PR [#45](https://github.com/kestgalax/carrottype/pull/45) merged as
+`4cb4723`; annotated tag `v0.14.0`; release
+<https://github.com/kestgalax/carrottype/releases/tag/v0.14.0> published stable/latest at
+2026-12-01T19:18:01Z.
+
+Clean arm64 Release build. Finder layout returned `-1743` again, so the checksum-verified 0.13.0
+DMG (`0bb30084…bab06`, 25,594,044 B) was reused as the installer filesystem template:
+`CarrotType.app` replaced with `ditto`, `.DS_Store`/background hashes unchanged, transient
+`.fseventsd` removed. Final DMG `hdiutil verify` VALID; mounted app 0.14.0 (39) with
+`app.carrottype.macos`, deep/strict signature valid, host + `CarrotTypeCleanupHelper` +
+`mlx-swift_Cmlx.bundle` present, no weights. Signed ZIP `CarrotType-0.14.0-39.zip` and RU/EN inline
+`appcast.xml` prepared with `prepare-update.py --previous-build 38` (key stayed in Keychain).
+Artifacts: DMG `e12a5800…8fd4c` (26,161,967 B), ZIP `1b2fc3a6…cb4f` (25,750,102 B), appcast
+`e26f09b5…cda6` (57,663 B).
+
+Draft gate `verify-update-release.py --tag v0.14.0 --previous-build 38` passed
+(`dist/verify-draft-0.14.0.log`); downloaded draft assets matched local bytes. Release published as
+stable/latest (not draft, not prerelease) with only DMG, signed ZIP and appcast. The `--published`
+gate passed (`dist/verify-published-0.14.0.log`), and anonymous downloads returned the same lengths
+and SHA-256. The public appcast reports 0.14.0 (39) with the versioned ZIP URL and valid signatures;
+the public DMG is VALID and its mounted app passes deep/strict codesign. Hashes and limits:
+`docs/github-release-notes-v0.14.0.md`, `docs/release-evidence-v0.14.0.md`.
+
+Self-signed/unnotarized posture remains; no interactive GUI/TCC/microphone/capsule/VoiceOver/macOS-14
+or real model-download UI acceptance is claimed. No installed app, user data, published asset or
+private key was modified or exported.
 
 ## Isolated manual-test Debug profile (2026-11-25)
 

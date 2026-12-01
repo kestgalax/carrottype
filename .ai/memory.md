@@ -522,3 +522,15 @@ Frozen separators: intra-cardinal only space/hyphen; dot-marker bridge also soft
 `SpokenNumbersToDigits.swift` is app-only and excluded from `CarrotTypeCleanupHelper`; the shared
 `ExactDictationRules.apply` does not reference it. Settings exact controls gain a toggle and RU/EN
 hint. ADR-018 and roadmap updated.
+
+## 0.14.0 release closeout (2026-12-01)
+
+Released stable/latest **0.14.0 (39)** from `main` `4cb4723`, annotated tag `v0.14.0`, PR #45
+(release metadata `6e3cf15`; feature PR #44). Main user-facing change: opt-in exact
+“Числа цифрами” / Numbers as digits. Clean arm64 Release; Finder layout again `-1743`, so the
+published 0.13.0 DMG filesystem template was reused with unchanged `.DS_Store`/background.
+DMG `e12a5800…8fd4c` (26,161,967 B), ZIP `1b2fc3a6…cb4f` (25,750,102 B), appcast `e26f09b5…cda6`
+(57,663 B). Draft and published `verify-update-release.py` gates passed; anonymous public bytes,
+signatures, DMG validity and deep/strict codesign match. Release-PR CI `46721460853` and merge-head
+CI `46724513726` passed. Evidence `docs/release-evidence-v0.14.0.md`, hashes
+`docs/github-release-notes-v0.14.0.md`. No user data, installed app or key was changed/exported.
