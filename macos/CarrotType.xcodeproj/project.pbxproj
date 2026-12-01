@@ -95,6 +95,7 @@
 		BC2226002626170C3F7F1952 /* Sparkle-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 30519F8A8B45D0B51A85ACD3 /* Sparkle-LICENSE.txt */; };
 		BD66BE379C1B6305035B26C2 /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = F0B6A7E7E370A998CBD6878E /* HuggingFace */; };
 		BF2D88032066AC576A75B8A5 /* StreamingSTTEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D5E9702CDF812A27F79C481 /* StreamingSTTEngine.swift */; };
+		C6AA0FC6C4A8E1A20C0901F1 /* SpokenNumbersToDigits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31E39F4FBD781B3FF4166BF8 /* SpokenNumbersToDigits.swift */; };
 		C9576FF9C39051AE218C15CA /* RuntimeProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63EDB4849020BE9EC38EA03E /* RuntimeProfile.swift */; };
 		CD6BF2145BDF3A01437CE70B /* FirstRunWelcomePane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B00175B5CD179162D130703 /* FirstRunWelcomePane.swift */; };
 		CE2F8B07F6FFC87998BFB656 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = FBB495A7EC46A7ACD772FEBC /* Sparkle */; };
@@ -168,6 +169,7 @@
 		305588113649BE00DF4D0A19 /* UsageStatsEstimate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageStatsEstimate.swift; sourceTree = "<group>"; };
 		31145C9C348D545D5A70A84E /* AppUpdateViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateViews.swift; sourceTree = "<group>"; };
 		31489D4E8B62609ECE3628AF /* ModelPackageLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPackageLayout.swift; sourceTree = "<group>"; };
+		31E39F4FBD781B3FF4166BF8 /* SpokenNumbersToDigits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenNumbersToDigits.swift; sourceTree = "<group>"; };
 		36E32E8498292740FB1B758A /* CleanupHelperProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanupHelperProtocol.swift; sourceTree = "<group>"; };
 		392FD990A790CF739FA334CE /* AppStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStyle.swift; sourceTree = "<group>"; };
 		39C277E7479373B3E2DA6C7F /* LaunchAtLoginService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLoginService.swift; sourceTree = "<group>"; };
@@ -434,6 +436,7 @@
 				36E32E8498292740FB1B758A /* CleanupHelperProtocol.swift */,
 				E59F17E9DF9ACC0B04D93189 /* DictationRules.swift */,
 				63EDB4849020BE9EC38EA03E /* RuntimeProfile.swift */,
+				31E39F4FBD781B3FF4166BF8 /* SpokenNumbersToDigits.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -675,6 +678,7 @@
 				5F3589564E9DA267FEFC7FF2 /* SetupProgress.swift in Sources */,
 				2AAE34ED21402F9B558E2DDD /* SetupProgressView.swift in Sources */,
 				FF6920A2D443AAF028CDF617 /* SetupSettingsPane.swift in Sources */,
+				C6AA0FC6C4A8E1A20C0901F1 /* SpokenNumbersToDigits.swift in Sources */,
 				DD6CF542F922F9E9360B51E1 /* StatisticsSettingsPane.swift in Sources */,
 				AB17897939522F6E5465DE6A /* StatusCapsule.swift in Sources */,
 				348605D908FF4DB02EFE78C8 /* StatusDetailsPane.swift in Sources */,

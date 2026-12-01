@@ -171,13 +171,14 @@ struct DictationRules: Codable, Equatable, Sendable {
     var lowercaseFirstLetter = false
     var omitFinalPeriod = false
     var businessStyle = false
+    var numbersAsDigits = false
     var replacements: [DictationReplacement] = []
 
     init() {}
     enum CodingKeys: String, CodingKey {
         case removeFillers, removeRepetitions, applySelfCorrections, paragraphs, customRules
         case removedWords, lowercase, lowercaseFirstLetter, omitFinalPeriod, businessStyle
-        case replacements
+        case numbersAsDigits, replacements
     }
     private struct LossyReplacement: Decodable {
         let value: DictationReplacement?
@@ -195,6 +196,7 @@ struct DictationRules: Codable, Equatable, Sendable {
         lowercaseFirstLetter = try c.decodeIfPresent(Bool.self, forKey: .lowercaseFirstLetter) ?? false
         omitFinalPeriod = try c.decodeIfPresent(Bool.self, forKey: .omitFinalPeriod) ?? false
         businessStyle = try c.decodeIfPresent(Bool.self, forKey: .businessStyle) ?? false
+        numbersAsDigits = try c.decodeIfPresent(Bool.self, forKey: .numbersAsDigits) ?? false
         // A wrong new field type or one malformed row must not reset the legacy fields above.
         let decoded = (try? c.decodeIfPresent([LossyReplacement].self, forKey: .replacements)) ?? []
         replacements = DictationReplacementRules.sanitized(decoded.compactMap { $0.value })
@@ -272,7 +274,7 @@ enum ExactDictationRules {
 
     static func enabled(_ rules: DictationRules) -> Bool {
         rules.lowercase || rules.lowercaseFirstLetter || rules.omitFinalPeriod
-            || !words(rules).isEmpty || !rules.replacements.isEmpty
+            || rules.numbersAsDigits || !words(rules).isEmpty || !rules.replacements.isEmpty
     }
 
     private enum ProtectedKind {
@@ -321,7 +323,7 @@ enum ExactDictationRules {
         return true
     }
 
-    private static func mapProse(_ text: String, _ transform: (String) -> String) -> String {
+    static func mapProse(_ text: String, _ transform: (String) -> String) -> String {
         var output = "", start = text.startIndex
         for range in protectedRanges(in: text) {
             output += transform(String(text[start..<range.lowerBound])) + text[range]

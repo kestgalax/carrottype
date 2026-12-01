@@ -6140,6 +6140,40 @@
         }
       }
     },
+    "rules.numbers_digits": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Числа цифрами"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numbers as digits"
+          }
+        }
+      }
+    },
+    "rules.numbers_digits_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Словами сказанные числа станут цифрами: «двадцать один» → 21. Для версий диктуйте с «точка», «dot» или «point» между частями: «четыре точка двадцать» → 4.20. Без такого слова соседние числа не склеиваются. Действует со следующей диктовки."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spoken numbers become digits: “twenty one” → 21. For versions, say “dot” or “point” between parts: “four point twenty” → 4.20. Without that word, adjacent numbers are not joined. Applies to the next dictation."
+          }
+        }
+      }
+    },
     "rules.next_session": {
       "extractionState": "manual",
       "localizations": {

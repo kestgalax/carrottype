@@ -72,6 +72,34 @@ deleted trigger is not restored. Live draft, Escape draft Copy, Translate/Custom
 generic text insertion handler remain on their existing paths. No new engine, package, network sink,
 permission or learning is introduced.
 
+### Spoken numbers as digits (2026-12-01)
+
+Add an independent `numbersAsDigits` opt-in to the same `DictationRules` payload (missing key means
+false, so old profiles stay byte-identical). This is an exact, deterministic rule, not a prompt and
+not a new engine. It runs after explicit word removal and personal replacement tokenization, before
+Off/Light/model work, and again with the other exact controls on the final text. Scope v1 is
+cardinals plus an explicit spoken dot marker (`точка`, `dot`, `point`) between parts: `двадцать один`
+→ `21`, `четыре точка двадцать` → `4.20`. Adjacent number words without a marker are converted
+separately, never joined into a guessed version (`два три` → `2 3`, not `2.3`/`23`). Protected
+code/URL/email/technical ranges and session replacement tokens keep the existing `mapProse`
+boundaries, including leading/trailing spaces around protected spans, and already numeric literals
+are unchanged. One deterministic parser handles RU and EN multi-scale cardinals; FluidAudio's NeMo
+ITN is deliberately not used because it also rewrites times, currency, ordinals and adjacent
+cardinals outside v1 scope. A dotted component may join adjacent digit words (`ноль пять` → `05`),
+while the same words without a dot stay separate.
+
+Separator policy is frozen. An intra-cardinal continuation accepts only an ordinary space or a
+hyphen (U+002D/U+2010/U+2011); newlines, CR, tab, NBSP, other whitespace, `,;:.!?…`, em/en dashes
+and other punctuation end the value. The bridge around a whole-word dot marker (`точка`/`dot`/
+`point`) accepts those compound separators plus the soft separators `,;:`, which are absorbed when
+the chain succeeds (`four, point five` → `4.5`; `four point, five` → `4.5`). Newlines, tabs, NBSP,
+sentence punctuation and em/en dashes are never bridges (`four — point five` → `4 — point 5`).
+Tests cover defaults/reset, RU/EN cardinals, multi-scale and punctuation boundaries, no-marker
+separation, soft versus hard marker bridges, protected prose, pipeline/late/idempotence and the
+absence of ITN side effects (currency/time/ordinals). Phones, currency/dates, STT weights, GigaAM,
+transform bindings and marker-free version guessing remain out of scope. Existing snapshots, helper
+protocol, integrity guards and delivery paths are unchanged.
+
 ## Alternatives
 
 - Delete Smart+ record/runtime/files: rejected, breaks existing active selections/bindings and user preservation requirements. Retain a compatibility-only record instead.

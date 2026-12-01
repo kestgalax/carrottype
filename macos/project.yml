@@ -36,6 +36,9 @@ targets:
     sources:
       - path: CarrotTypeCleanupHelper
       - path: Shared
+        excludes:
+          # App-only exact rule; the helper never formats dictation text itself.
+          - SpokenNumbersToDigits.swift
     dependencies:
       - package: mlx-swift-lm
         product: MLXLLM

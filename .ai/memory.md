@@ -507,3 +507,18 @@ Quit now always drains through `AppState.prepareForQuit` (`.terminateLater`) ins
 `.terminateCancel` when an install-on-quit is staged; the gate tracks the pending state and aborts
 clear it. `willInstallUpdateOnQuit` keeps Sparkle's documented `false` path so the installer completes
 after exit without forcing a relaunch (ADR-017). Debug/evidence only; no publication or version bump.
+
+## Opt-in spoken numbers as digits (2026-12-01)
+
+Branch `kestgalax/feat/numbers-as-digits` from `main` `28dba81`. New `DictationRules.numbersAsDigits`
+defaults false and decodes a missing key as false. Exact conversion runs after word removal and
+replacement tokenization, before Off/Light/model cleanup, and again on final exact text. v1 scope:
+cardinals plus explicit `точка`/`dot`/`point` chains; adjacent number words are converted separately,
+never glued (`два три` → `2 3`). One conservative parser handles RU and EN multi-scale cardinals;
+FluidAudio ITN is deliberately not used (it rewrote times, currency, ordinals and adjacent numbers).
+A dotted component joins adjacent digit words (`ноль пять` → `05`), without a dot they stay separate.
+Frozen separators: intra-cardinal only space/hyphen; dot-marker bridge also soft `,;:` and absorbs it
+(`four, point five` → `4.5`); newlines/tabs/NBSP/punctuation/em/en dashes are boundaries.
+`SpokenNumbersToDigits.swift` is app-only and excluded from `CarrotTypeCleanupHelper`; the shared
+`ExactDictationRules.apply` does not reference it. Settings exact controls gain a toggle and RU/EN
+hint. ADR-018 and roadmap updated.

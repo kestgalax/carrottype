@@ -181,6 +181,61 @@ private struct DisclosureProbeView: View {
         precondition(state.formattingTrialOutcome?.exactRulesApplied == true)
         precondition(DictationRules.load(defaults: defaults).lowercaseFirstLetter)
         state.clearFormattingTrial()
+        var numberRules = DictationRules()
+        numberRules.numbersAsDigits = true
+        state.dictationRules = numberRules
+        precondition(DictationRules.load(defaults: defaults).numbersAsDigits)
+        for (input, expected, mode) in [
+            ("Версия четыре точка двадцать", "Версия 4.20", CleanupMode.off),
+            ("I have twenty one apples", "I have 21 apples", CleanupMode.off),
+            ("two three", "2 3", CleanupMode.off),
+            ("plain one two", "plain 1 2", CleanupMode.off),
+            ("build four dot twenty", "build 4.20", CleanupMode.off),
+            ("four point twenty five", "4.25", CleanupMode.off),
+            ("three thousand two hundred and six", "3206", CleanupMode.off),
+            ("one thousand, two cats", "1000, 2 cats", CleanupMode.off),
+            ("two million. Three dogs", "2000000. 3 dogs", CleanupMode.off),
+            ("сто тысяч, два яблока", "100000, 2 яблока", CleanupMode.off),
+            ("one hundred and apples", "100 and apples", CleanupMode.off),
+            ("двадцать\n\nтри", "20\n\n3", CleanupMode.off),
+            ("сто тысяч\n\nдва яблока", "100000\n\n2 яблока", CleanupMode.off),
+            ("two million\n\nthree dogs", "2000000\n\n3 dogs", CleanupMode.off),
+            ("two million\u{00A0}three dogs", "2000000\u{00A0}3 dogs", CleanupMode.off),
+            ("one thousand and two", "1000 and 2", CleanupMode.off),
+            ("four, point five", "4.5", CleanupMode.off),
+            ("four point, five", "4.5", CleanupMode.off),
+            ("четыре, точка пять", "4.5", CleanupMode.off),
+            ("four — point five", "4 — point 5", CleanupMode.off),
+            ("four – point five", "4 – point 5", CleanupMode.off),
+            ("four point — five", "4 point — 5", CleanupMode.off),
+            ("четыре — точка пять", "4 — точка 5", CleanupMode.off),
+            ("четыре – точка пять", "4 – точка 5", CleanupMode.off),
+            ("четыре; точка: пять", "4.5", CleanupMode.off),
+            ("four\npoint five", "4\npoint 5", CleanupMode.off),
+            ("nine thirty", "9 30", CleanupMode.off),
+            ("five dollars and fifty cents", "5 dollars and 50 cents", CleanupMode.off),
+            ("see https://a.com now", "see https://a.com now", CleanupMode.off),
+            ("code `x` here", "code `x` here", CleanupMode.off),
+            ("email user@a.com thanks", "email user@a.com thanks", CleanupMode.off),
+            ("the second option", "the second option", CleanupMode.off),
+            ("no one knows", "no one knows", CleanupMode.off),
+            ("версия четыре точка двадцать и три", "Версия 4.20 и 3", CleanupMode.light),
+        ] {
+            state.modelManager.selectCleanup(mode)
+            state.runFormattingTrial(input)
+            let numberDeadline = Date().addingTimeInterval(10)
+            while state.isFormattingTrialRunning && Date() < numberDeadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            }
+            precondition(!state.isFormattingTrialRunning && !state.updates.installationGate.isBusy)
+            precondition(state.formattingTrialResult == expected,
+                           "\(mode) numbers trial \(input) → \(state.formattingTrialResult ?? "nil")")
+            precondition(state.formattingTrialOutcome?.exactRulesApplied == true)
+            state.clearFormattingTrial()
+        }
+        state.dictationRules = DictationRules()
+        precondition(!DictationRules.load(defaults: defaults).numbersAsDigits)
+        print("PASS actual numbers-as-digits trial: persisted flag, RU dot version, EN no-marker/protected/multi-scale/boundary/newline/soft-separator and em-dash cases, Light first-letter and reset default off")
         var replacementRules = DictationRules()
         replacementRules.replacements = [
             DictationReplacement(id: "p1", trigger: "каррот тайп", replacement: "CarrotType"),

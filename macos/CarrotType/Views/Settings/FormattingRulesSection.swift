@@ -37,6 +37,8 @@ struct FormattingRulesSection: View {
         Section {
             removedWordsSection
             replacementsSection
+            Toggle(t("rules.numbers_digits"), isOn: $appState.dictationRules.numbersAsDigits)
+            Text(t("rules.numbers_digits_hint")).font(.caption).foregroundStyle(.secondary)
             Toggle(t("rules.lowercase"), isOn: $appState.dictationRules.lowercase)
             Toggle(t("rules.first_lowercase"), isOn: $appState.dictationRules.lowercaseFirstLetter)
                 .disabled(appState.dictationRules.lowercase)
