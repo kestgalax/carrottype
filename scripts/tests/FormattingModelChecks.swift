@@ -19,7 +19,8 @@ import AppKit
             .appendingPathComponent("models")
         let state = AppState(modelManager: ModelManager(modelsRoot: modelRoot),
             hotkey: HotkeyService(registersGlobalHotkeys: false),
-            usageStats: UsageStatsStore(fileURL: temporary.appendingPathComponent("stats.json")), defaults: defaults)
+            usageStats: UsageStatsStore(fileURL: temporary.appendingPathComponent("stats.json")), defaults: defaults,
+            updates: AppUpdateService(enabled: false, defaults: defaults))
         state.modelManager.selectCleanup(.gemma)
         guard state.modelManager.cleanupMode == .gemma else { fatalError("Install Gemma explicitly before this opt-in diagnostic") }
         let samples = try JSONDecoder().decode([Sample].self,

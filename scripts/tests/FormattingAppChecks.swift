@@ -70,7 +70,11 @@ private struct DisclosureProbeView: View {
             modelManager: ModelManager(modelsRoot: fixture.appendingPathComponent("models")),
             hotkey: HotkeyService(registersGlobalHotkeys: false),
             usageStats: UsageStatsStore(fileURL: fixture.appendingPathComponent("stats.json")),
-            defaults: defaults
+            defaults: defaults,
+            // This harness builds AppState directly, outside AppRuntimeFactory. The staged
+            // fixture bundle has no update feed; an enabled Sparkle controller would show
+            // "Unable to Check For Updates" and block the run until someone clicks OK.
+            updates: AppUpdateService(enabled: false, defaults: defaults)
         )
         precondition(state.modelManager.cleanupMode == .smartPlus)
         precondition(state.modelManager.status(for: BundledModelCatalog.smartPlusCleanupID).isReady)
