@@ -44,6 +44,7 @@ private struct DisclosureProbeView: View {
 
 @main struct FormattingAppChecks {
     @MainActor static func main() throws {
+        setvbuf(stdout, nil, _IONBF, 0)
         let nsApp = NSApplication.shared
         nsApp.setActivationPolicy(.prohibited)
         let output = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -102,33 +103,39 @@ private struct DisclosureProbeView: View {
         print("PASS actual cleanup engine: independent transform localised-error and dictation typed-failure contracts")
         // Exercise SwiftUI's *observed* scheme in an existing native Settings host,
         // not just the AppKit preference. A nil preference alone missed the reported bug.
-        state.appTheme = .system
-        let systemScheme: ColorScheme = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
-        let reading = ThemeReading()
-        let host = NSHostingView(rootView: VStack {
-            CarrotTypeSettingsView().environmentObject(state).environment(\.locale, state.effectiveLocale)
-            ThemeReadingView(reading: reading)
-        })
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = host
-        func settleTheme() {
-            host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
-        }
-        settleTheme()
-        for theme in [AppTheme.light, .system, .dark, .system, .light, .dark, .system] {
-            state.appTheme = theme
+        // The hosted Settings view also renders model/rule controls; on a headless CI
+        // runner an unordered NSWindow can hang in AppKit layout without a WindowServer.
+        if ProcessInfo.processInfo.environment["CI"] == "true" {
+            print("SKIP native Settings host: headless CI session has no WindowServer")
+        } else {
+            state.appTheme = .system
+            let systemScheme: ColorScheme = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+            let reading = ThemeReading()
+            let host = NSHostingView(rootView: VStack {
+                CarrotTypeSettingsView().environmentObject(state).environment(\.locale, state.effectiveLocale)
+                ThemeReadingView(reading: reading)
+            })
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = host
+            func settleTheme() {
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            }
             settleTheme()
-            let expected: ColorScheme = theme == .system ? systemScheme : (theme == .light ? .light : .dark)
-            precondition(reading.scheme == expected, "SwiftUI did not follow \(theme)")
-            precondition(window.appearance == nil, "Window must inherit the application's appearance")
-            precondition(defaults.string(forKey: AppTheme.defaultsKey) == theme.rawValue)
-            precondition(reading.mounts == 1 && reading.unmounts == 0, "Theme changes must not remount Settings")
+            for theme in [AppTheme.light, .system, .dark, .system, .light, .dark, .system] {
+                state.appTheme = theme
+                settleTheme()
+                let expected: ColorScheme = theme == .system ? systemScheme : (theme == .light ? .light : .dark)
+                precondition(reading.scheme == expected, "SwiftUI did not follow \(theme)")
+                precondition(window.appearance == nil, "Window must inherit the application's appearance")
+                precondition(defaults.string(forKey: AppTheme.defaultsKey) == theme.rawValue)
+                precondition(reading.mounts == 1 && reading.unmounts == 0, "Theme changes must not remount Settings")
+            }
+            precondition(NSApp.appearance == nil)
+            window.contentView = nil
+            print("PASS native Settings host: repeated Light/Dark → System reaches inherited SwiftUI scheme without remount")
         }
-        precondition(NSApp.appearance == nil)
-        window.contentView = nil
-        print("PASS native Settings host: repeated Light/Dark → System reaches inherited SwiftUI scheme without remount")
         var rules = state.dictationRules; rules.customRules = "Keep CarrotType"; state.dictationRules = rules
         precondition(DictationRules.load(defaults: defaults).customRules == "Keep CarrotType")
         let beforeClipboard = NSPasteboard.general.changeCount
@@ -244,7 +251,7 @@ private struct DisclosureProbeView: View {
             window.orderOut(nil)
             return
         }
-        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.35))
 

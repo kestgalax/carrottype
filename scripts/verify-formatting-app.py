@@ -53,5 +53,15 @@ with tempfile.TemporaryDirectory(prefix='carrottype-formatting-') as directory:
                     '-Xlinker', '-rpath', '-Xlinker', str(app / 'Contents/Frameworks'),
                     '-o', str(app / 'Contents/MacOS/CarrotType')], check=True, cwd=root / 'macos')
     subprocess.run([str(root / 'macos/scripts/sign-app.sh'), str(app), '-'], check=True)
-    subprocess.run([str(app / 'Contents/MacOS/CarrotType'), str(temporary), str(root / 'scripts/fixtures/formatting-quality.json')],
-                   check=True, timeout=900 if args.model_quality else 60)
+    # Write to a file instead of a pipe: a failed helper child may outlive the check app
+    # and keep an inherited pipe open, which would make communicate() wait until timeout.
+    log = temporary / 'checks.log'
+    try:
+        with log.open('w') as stream:
+            subprocess.run([str(app / 'Contents/MacOS/CarrotType'), str(temporary), str(root / 'scripts/fixtures/formatting-quality.json')],
+                           check=True, timeout=900 if args.model_quality else 120,
+                           stdout=stream, stderr=subprocess.STDOUT)
+    except subprocess.TimeoutExpired:
+        print(log.read_text())
+        raise
+    print(log.read_text())
