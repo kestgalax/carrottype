@@ -82,9 +82,11 @@ cardinals plus an explicit spoken dot marker (`точка`, `dot`, `point`) betw
 → `21`, `четыре точка двадцать` → `4.20`. Adjacent number words without a marker are converted
 separately, never joined into a guessed version (`два три` → `2 3`, not `2.3`/`23`). Protected
 code/URL/email/technical ranges and session replacement tokens keep the existing `mapProse`
-boundaries, and already numeric literals are unchanged. English prose may use FluidAudio
-`TextNormalizer` when the app links it; Russian and the shared fallback use the built-in conservative
-cardinal parser because bundled NeMo has no RU ITN. Phones, currency/dates, STT weights, GigaAM,
+boundaries, including leading/trailing spaces around protected spans, and already numeric literals
+are unchanged. One deterministic parser handles RU and EN multi-scale cardinals; FluidAudio's NeMo
+ITN is deliberately not used because it also rewrites times, currency, ordinals and adjacent
+cardinals outside v1 scope. A dotted component may join adjacent digit words (`ноль пять` → `05`),
+while the same words without a dot stay separate. Phones, currency/dates, STT weights, GigaAM,
 transform bindings and marker-free version guessing remain out of scope. Existing snapshots, helper
 protocol, integrity guards and delivery paths are unchanged.
 

@@ -1,33 +1,19 @@
 import Foundation
 
-#if canImport(FluidAudio)
-import FluidAudio
-#endif
-
 /// Deterministic spoken-number conversion for the opt-in `numbersAsDigits` exact rule.
 ///
 /// Scope is intentionally narrow: cardinals plus an explicit spoken dot marker between parts
 /// (`точка`, `dot`, `point`). Adjacent number words without a marker are converted separately,
 /// never merged into a dotted version. Protected prose (URL/email/code/technical identifiers)
 /// is handled by `ExactDictationRules.mapProse` before this layer sees it.
+///
+/// The same conservative parser handles RU and EN so the shipped app behaves exactly like the
+/// checks. FluidAudio's NeMo ITN is intentionally not used: it also rewrites times, currency,
+/// ordinals and adjacent cardinals, which is outside this rule's v1 scope.
 enum SpokenNumbersToDigits {
     static func apply(_ text: String) -> String {
         guard !text.isEmpty else { return text }
-        return ExactDictationRules.mapProse(text) { convertProse($0) }
-    }
-
-    /// English spans may use FluidAudio's bundled NeMo ITN when the app links it. This file is
-    /// app-only (the helper target excludes it) and the standalone checks have no FluidAudio
-    /// module, so the conservative built-in parser below stays the baseline for both languages.
-    private static func convertProse(_ text: String) -> String {
-        #if canImport(FluidAudio)
-        let source = text.range(of: #"\p{Cyrillic}"#, options: .regularExpression) == nil
-            ? TextNormalizer.shared.normalizeSentence(text)
-            : text
-        #else
-        let source = text
-        #endif
-        return convertTokens(source)
+        return ExactDictationRules.mapProse(text) { convertTokens($0) }
     }
 
     // MARK: - Tokens
@@ -131,11 +117,25 @@ enum SpokenNumbersToDigits {
                   isChainSeparator(marker.separatorBefore),
                   next + 1 < words.count,
                   isChainSeparator(words[next + 1].separatorBefore),
-                  let part = parseNumber(words, at: next + 1) else { break }
-            parts.append(String(part.value))
+                  let part = parseDottedComponent(words, at: next + 1) else { break }
+            parts.append(part.digits)
             next = part.next
         }
         return (parts.joined(separator: "."), next)
+    }
+
+    /// After an explicit dot, adjacent number words form one digit component: `ноль пять` → `05`,
+    /// `двадцать ноль пять` → `2005`. Without a dot they stay separate (`два три` → `2 3`).
+    private static func parseDottedComponent(_ words: [Word], at index: Int) -> (digits: String, next: Int)? {
+        guard let first = parseNumber(words, at: index) else { return nil }
+        var digits = String(first.value)
+        var next = first.next
+        while next < words.count, isCompoundSeparator(words[next].separatorBefore),
+              let part = parseNumber(words, at: next) {
+            digits += String(part.value)
+            next = part.next
+        }
+        return (digits, next)
     }
 
     private static func isChainSeparator(_ value: String) -> Bool {
@@ -161,30 +161,9 @@ enum SpokenNumbersToDigits {
     }
 
     private static func parseRussian(_ words: [Word], at index: Int) -> (value: Int, next: Int)? {
-        guard index < words.count else { return nil }
-        var total = 0
-        var cursor = index
-        var hasPart = false
-        if let part = russianBelowThousand(words, at: cursor) {
-            total = part.value
-            cursor = part.next
-            hasPart = true
+        parseScaled(words, at: index, scale: russianScale) { words, start in
+            russianBelowThousand(words, at: start)
         }
-        if canContinue(words, at: cursor, after: index),
-           let scale = russianScale[words[cursor].lower] {
-            let scaled = (hasPart ? total : 1).multipliedReportingOverflow(by: scale)
-            guard !scaled.overflow else { return nil }
-            total = scaled.partialValue
-            cursor += 1
-            hasPart = true
-            if canContinue(words, at: cursor, after: index),
-               let part = russianBelowThousand(words, at: cursor) {
-                total += part.value
-                cursor = part.next
-            }
-            return (total, cursor)
-        }
-        return hasPart ? (total, cursor) : nil
     }
 
     private static func russianBelowThousand(_ words: [Word], at index: Int) -> (value: Int, next: Int)? {
@@ -222,30 +201,59 @@ enum SpokenNumbersToDigits {
     }
 
     private static func parseEnglish(_ words: [Word], at index: Int) -> (value: Int, next: Int)? {
-        guard index < words.count else { return nil }
+        guard index < words.count, !isEnglishPronoun(words, at: index) else { return nil }
+        return parseScaled(words, at: index, scale: englishScale) { words, start in
+            englishBelowThousand(words, at: start)
+        }
+    }
+
+    /// Multi-scale cardinals (`два миллиона триста тысяч`, `one million two hundred thousand`):
+    /// each group below 1000 may be followed by a strictly smaller scale.
+    private static func parseScaled(
+        _ words: [Word], at index: Int, scale: [String: Int],
+        group: ([Word], Int) -> (value: Int, next: Int)?
+    ) -> (value: Int, next: Int)? {
         var total = 0
         var cursor = index
-        var hasPart = false
-        if let part = englishBelowThousand(words, at: cursor) {
-            total = part.value
-            cursor = part.next
-            hasPart = true
-        }
-        if canContinue(words, at: cursor, after: index),
-           let scale = englishScale[words[cursor].lower] {
-            let scaled = (hasPart ? total : 1).multipliedReportingOverflow(by: scale)
-            guard !scaled.overflow else { return nil }
-            total = scaled.partialValue
-            cursor += 1
-            hasPart = true
-            if canContinue(words, at: cursor, after: index),
-               let part = englishBelowThousand(words, at: cursor) {
-                total += part.value
-                cursor = part.next
+        var consumed = false
+        var lastScale = Int.max
+        while true {
+            var groupValue: Int?
+            var groupEnd = cursor
+            if let part = group(words, cursor) {
+                groupValue = part.value
+                groupEnd = part.next
             }
-            return (total, cursor)
+            if canContinue(words, at: groupEnd, after: index),
+               let multiplier = scale[words[groupEnd].lower], multiplier < lastScale {
+                let scaled = (groupValue ?? 1).multipliedReportingOverflow(by: multiplier)
+                guard !scaled.overflow else { return nil }
+                total += scaled.partialValue
+                cursor = groupEnd + 1
+                lastScale = multiplier
+                consumed = true
+                continue
+            }
+            if let groupValue {
+                total += groupValue
+                cursor = groupEnd
+                consumed = true
+            }
+            return consumed ? (total, cursor) : nil
         }
-        return hasPart ? (total, cursor) : nil
+    }
+
+    /// `one of them`, `no one knows` and `one another` use "one" as a pronoun, not a cardinal.
+    private static func isEnglishPronoun(_ words: [Word], at index: Int) -> Bool {
+        guard words[index].lower == "one" else { return false }
+        if index > 0, isCompoundSeparator(words[index].separatorBefore),
+           ["no", "any", "every", "each"].contains(words[index - 1].lower) {
+            return true
+        }
+        guard index + 1 < words.count, isCompoundSeparator(words[index + 1].separatorBefore) else {
+            return false
+        }
+        return ["of", "another"].contains(words[index + 1].lower)
     }
 
     private static func englishBelowThousand(_ words: [Word], at index: Int) -> (value: Int, next: Int)? {

@@ -514,7 +514,9 @@ Branch `kestgalax/feat/numbers-as-digits` from `main` `28dba81`. New `DictationR
 defaults false and decodes a missing key as false. Exact conversion runs after word removal and
 replacement tokenization, before Off/Light/model cleanup, and again on final exact text. v1 scope:
 cardinals plus explicit `точка`/`dot`/`point` chains; adjacent number words are converted separately,
-never glued (`два три` → `2 3`). English may use FluidAudio `TextNormalizer` when app-linked; RU and
-the shared fallback use the built-in conservative parser. `SpokenNumbersToDigits.swift` is app-only
-and excluded from `CarrotTypeCleanupHelper`; the shared `ExactDictationRules.apply` does not reference
-it. Settings exact controls gain a toggle and RU/EN hint. ADR-018 and roadmap updated.
+never glued (`два три` → `2 3`). One conservative parser handles RU and EN multi-scale cardinals;
+FluidAudio ITN is deliberately not used (it rewrote times, currency, ordinals and adjacent numbers).
+A dotted component joins adjacent digit words (`ноль пять` → `05`), without a dot they stay separate.
+`SpokenNumbersToDigits.swift` is app-only and excluded from `CarrotTypeCleanupHelper`; the shared
+`ExactDictationRules.apply` does not reference it. Settings exact controls gain a toggle and RU/EN
+hint. ADR-018 and roadmap updated.

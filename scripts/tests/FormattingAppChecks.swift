@@ -188,6 +188,16 @@ private struct DisclosureProbeView: View {
         for (input, expected, mode) in [
             ("Версия четыре точка двадцать", "Версия 4.20", CleanupMode.off),
             ("I have twenty one apples", "I have 21 apples", CleanupMode.off),
+            ("two three", "2 3", CleanupMode.off),
+            ("plain one two", "plain 1 2", CleanupMode.off),
+            ("build four dot twenty", "build 4.20", CleanupMode.off),
+            ("four point twenty five", "4.25", CleanupMode.off),
+            ("three thousand two hundred and six", "3206", CleanupMode.off),
+            ("see https://a.com now", "see https://a.com now", CleanupMode.off),
+            ("code `x` here", "code `x` here", CleanupMode.off),
+            ("email user@a.com thanks", "email user@a.com thanks", CleanupMode.off),
+            ("the second option", "the second option", CleanupMode.off),
+            ("no one knows", "no one knows", CleanupMode.off),
             ("версия четыре точка двадцать и три", "Версия 4.20 и 3", CleanupMode.light),
         ] {
             state.modelManager.selectCleanup(mode)
@@ -204,7 +214,7 @@ private struct DisclosureProbeView: View {
         }
         state.dictationRules = DictationRules()
         precondition(!DictationRules.load(defaults: defaults).numbersAsDigits)
-        print("PASS actual numbers-as-digits trial: persisted flag, RU dot version, native EN cardinal, Light first-letter and reset default off")
+        print("PASS actual numbers-as-digits trial: persisted flag, RU dot version, EN no-marker/protected and multi-scale cases, Light first-letter and reset default off")
         var replacementRules = DictationRules()
         replacementRules.replacements = [
             DictationReplacement(id: "p1", trigger: "каррот тайп", replacement: "CarrotType"),

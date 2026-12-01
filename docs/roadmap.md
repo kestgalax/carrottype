@@ -18,16 +18,19 @@ Implemented on `kestgalax/feat/numbers-as-digits` from `main` `28dba81`. `Dictat
 Off/Light/model cleanup, and again on the final exact text. Scope is cardinals plus an explicit
 spoken dot marker (`точка`, `dot`, `point`) between parts; adjacent number words without a marker
 convert separately and are never joined into a version (`два три` → `2 3`, not `2.3`/`23`).
-Protected code/URL/email/technical prose and replacement tokens keep `mapProse` boundaries.
-English prose uses FluidAudio `TextNormalizer` when the app links it, with the same built-in
-conservative parser as fallback; Russian uses only the built-in layer because bundled NeMo has no RU.
+Protected code/URL/email/technical prose and replacement tokens keep `mapProse` boundaries,
+including leading/trailing spaces around protected spans. One conservative deterministic parser
+handles RU and EN; FluidAudio's NeMo ITN is deliberately not used because it also rewrites times,
+currency, ordinals and adjacent cardinals outside v1 scope. A dotted component may contain adjacent
+digit words (`ноль пять` → `05`, `двадцать ноль пять` → `2005`); without a dot they stay separate.
 Settings → Dictation → Formatting rules shows the toggle and hint in the exact controls.
 
 Verification: `scripts/verify-formatting-rules.sh` (default/legacy decode, RU/EN cardinals and
-scales, dotted chains, no-marker separation, protected prose, idempotence, Off/Light/model ordering,
-pair protection) and `scripts/verify-formatting-app.py` (actual AppState trial: persisted flag, RU
-version, native EN cardinal, Light path, reset default off) pass, along with setup-formatting,
-dictation-reliability and ultra-model checks and an arm64 Debug build. Out of scope: phones,
+multi-scale values, dotted chains and digit components, no-marker separation, protected prose,
+idempotence, Off/Light/model ordering, pair protection) and `scripts/verify-formatting-app.py`
+(actual app binary with FluidAudio linked: persisted flag, RU version, EN no-marker/protected
+spaces, Light path, reset default off) pass, along with setup-formatting, dictation-reliability and
+ultra-model checks and an arm64 Debug build. Out of scope: phones,
 currency/dates, STT weights, GigaAM, transform bindings and guessing versions without a spoken dot.
 
 ## Isolated manual-test Debug profile (2026-11-25)
