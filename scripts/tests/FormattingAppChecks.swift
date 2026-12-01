@@ -237,6 +237,13 @@ private struct DisclosureProbeView: View {
         window.contentView = host
         host.frame = window.contentView!.bounds
         host.autoresizingMask = [.width, .height]
+        if ProcessInfo.processInfo.environment["CI"] == "true" {
+            // GitHub's macOS runner has no logged-in WindowServer session; ordering a
+            // window front can block there and the synthetic clicks cannot be delivered.
+            print("SKIP native disclosure hit testing: headless CI session has no WindowServer")
+            window.orderOut(nil)
+            return
+        }
         window.makeKeyAndOrderFront(nil)
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.35))
