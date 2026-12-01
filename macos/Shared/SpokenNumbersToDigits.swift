@@ -138,9 +138,13 @@ enum SpokenNumbersToDigits {
         return (digits, next)
     }
 
+    /// A dot marker may be bridged by an ordinary space, a hyphen or the soft separators `,;:`.
+    /// Soft punctuation is consumed when the chain succeeds (`four, point five` → `4.5`).
+    /// Newlines, tabs, NBSP, sentence punctuation and em/en dashes are boundaries, not bridges.
     private static func isChainSeparator(_ value: String) -> Bool {
         value.allSatisfy { character in
-            character == " " || ",;:—–-".contains(character)
+            character == " " || character == "-" || character == "‐" || character == "‑"
+                || ",;:".contains(character)
         }
     }
 

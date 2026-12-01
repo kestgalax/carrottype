@@ -517,6 +517,8 @@ cardinals plus explicit `точка`/`dot`/`point` chains; adjacent number words
 never glued (`два три` → `2 3`). One conservative parser handles RU and EN multi-scale cardinals;
 FluidAudio ITN is deliberately not used (it rewrote times, currency, ordinals and adjacent numbers).
 A dotted component joins adjacent digit words (`ноль пять` → `05`), without a dot they stay separate.
+Frozen separators: intra-cardinal only space/hyphen; dot-marker bridge also soft `,;:` and absorbs it
+(`four, point five` → `4.5`); newlines/tabs/NBSP/punctuation/em/en dashes are boundaries.
 `SpokenNumbersToDigits.swift` is app-only and excluded from `CarrotTypeCleanupHelper`; the shared
 `ExactDictationRules.apply` does not reference it. Settings exact controls gain a toggle and RU/EN
 hint. ADR-018 and roadmap updated.

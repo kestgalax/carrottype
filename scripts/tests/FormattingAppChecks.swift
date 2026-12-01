@@ -200,6 +200,20 @@ private struct DisclosureProbeView: View {
             ("двадцать\n\nтри", "20\n\n3", CleanupMode.off),
             ("сто тысяч\n\nдва яблока", "100000\n\n2 яблока", CleanupMode.off),
             ("two million\n\nthree dogs", "2000000\n\n3 dogs", CleanupMode.off),
+            ("two million\u{00A0}three dogs", "2000000\u{00A0}3 dogs", CleanupMode.off),
+            ("one thousand and two", "1000 and 2", CleanupMode.off),
+            ("four, point five", "4.5", CleanupMode.off),
+            ("four point, five", "4.5", CleanupMode.off),
+            ("четыре, точка пять", "4.5", CleanupMode.off),
+            ("four — point five", "4 — point 5", CleanupMode.off),
+            ("four – point five", "4 – point 5", CleanupMode.off),
+            ("four point — five", "4 point — 5", CleanupMode.off),
+            ("четыре — точка пять", "4 — точка 5", CleanupMode.off),
+            ("четыре – точка пять", "4 – точка 5", CleanupMode.off),
+            ("четыре; точка: пять", "4.5", CleanupMode.off),
+            ("four\npoint five", "4\npoint 5", CleanupMode.off),
+            ("nine thirty", "9 30", CleanupMode.off),
+            ("five dollars and fifty cents", "5 dollars and 50 cents", CleanupMode.off),
             ("see https://a.com now", "see https://a.com now", CleanupMode.off),
             ("code `x` here", "code `x` here", CleanupMode.off),
             ("email user@a.com thanks", "email user@a.com thanks", CleanupMode.off),
@@ -221,7 +235,7 @@ private struct DisclosureProbeView: View {
         }
         state.dictationRules = DictationRules()
         precondition(!DictationRules.load(defaults: defaults).numbersAsDigits)
-        print("PASS actual numbers-as-digits trial: persisted flag, RU dot version, EN no-marker/protected/multi-scale/boundary/newline cases, Light first-letter and reset default off")
+        print("PASS actual numbers-as-digits trial: persisted flag, RU dot version, EN no-marker/protected/multi-scale/boundary/newline/soft-separator and em-dash cases, Light first-letter and reset default off")
         var replacementRules = DictationRules()
         replacementRules.replacements = [
             DictationReplacement(id: "p1", trigger: "каррот тайп", replacement: "CarrotType"),

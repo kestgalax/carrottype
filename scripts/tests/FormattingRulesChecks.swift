@@ -226,6 +226,27 @@ actor TypedFailureEngine: CleanupEngine {
             ("сто тысяч.\n\nдва яблока", "100000.\n\n2 яблока"),
             ("one hundred and six", "106"),
             ("one hundred and apples", "100 and apples"),
+            ("one thousand and two", "1000 and 2"),
+            ("four, point five", "4.5"),
+            ("four point, five", "4.5"),
+            ("four; point: five", "4.5"),
+            ("version four, point twenty, point five", "version 4.20.5"),
+            ("четыре, точка двадцать; точка пять", "4.20.5"),
+            ("four\npoint five", "4\npoint 5"),
+            ("four point\nfive", "4 point\n5"),
+            ("four\tpoint five", "4\tpoint 5"),
+            ("four point\tfive", "4 point\t5"),
+            ("four. point five", "4. point 5"),
+            ("four point. five", "4 point. 5"),
+            ("four — point five", "4 — point 5"),
+            ("four – point five", "4 – point 5"),
+            ("four point — five", "4 point — 5"),
+            ("four point – five", "4 point – 5"),
+            ("четыре — точка пять", "4 — точка 5"),
+            ("четыре – точка пять", "4 – точка 5"),
+            ("четыре; точка: пять", "4.5"),
+            ("two million\u{00A0}three dogs", "2000000\u{00A0}3 dogs"),
+            ("сто тысяч\u{00A0}два яблока", "100000\u{00A0}2 яблока"),
             ("one million two hundred thousand", "1200000"),
             ("one million two hundred thirty four thousand five hundred sixty seven", "1234567"),
             ("the second option", "the second option"),
@@ -268,6 +289,16 @@ actor TypedFailureEngine: CleanupEngine {
             ("сто тысяч\n\nдва яблока", "100000\n\n2 яблока"),
             ("two million\n\nthree dogs", "2000000\n\n3 dogs"),
             ("сто тысяч.\n\nдва яблока", "100000.\n\n2 яблока"),
+            ("one thousand and two", "1000 and 2"),
+            ("four, point five", "4.5"),
+            ("four point, five", "4.5"),
+            ("четыре, точка пять", "4.5"),
+            ("four — point five", "4 — point 5"),
+            ("four – point five", "4 – point 5"),
+            ("four point — five", "4 point — 5"),
+            ("четыре — точка пять", "4 — точка 5"),
+            ("четыре; точка: пять", "4.5"),
+            ("two million\u{00A0}three dogs", "2000000\u{00A0}3 dogs"),
         ] {
             let result = try await DictationFormatting.perform(text: input, mode: .off, directory: nil,
                 engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: numbers)
@@ -291,6 +322,11 @@ actor TypedFailureEngine: CleanupEngine {
             lightEngine: LightCleanupEngine(), rules: numbers)
         let modelNumberSource = await numberEngine.source
         precondition(modelNumberSource == "4.20" && modelNumbers.text == "4.20")
+        let lateEngine = RuleEngine("двадцать\n\nтри")
+        let lateNumbers = try await DictationFormatting.perform(text: "исходник", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: lateEngine,
+            lightEngine: LightCleanupEngine(), rules: numbers)
+        precondition(lateNumbers.text == "20\n\n3", "late numbers: \(lateNumbers.text)")
         var numbersAndPairs = DictationRules()
         numbersAndPairs.numbersAsDigits = true
         numbersAndPairs.replacements = [DictationReplacement(id: "pair", trigger: "два ноля", replacement: "00")]
