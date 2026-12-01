@@ -130,9 +130,9 @@ check('display name is CarrotType Test', metadata.get('CFBundleDisplayName') == 
 check('no production update feed', not metadata.get('SUFeedURL'),
       str(metadata.get('SUFeedURL')))
 check('no production public update key', not metadata.get('SUPublicEDKey'))
-check('version preserved', metadata.get('CFBundleShortVersionString') == '0.13.0',
+check('version preserved', metadata.get('CFBundleShortVersionString') == '0.14.0',
       str(metadata.get('CFBundleShortVersionString')))
-check('build preserved', metadata.get('CFBundleVersion') == '38',
+check('build preserved', metadata.get('CFBundleVersion') == '39',
       str(metadata.get('CFBundleVersion')))
 
 verify = run(['codesign', '--verify', '--deep', '--strict', '--verbose=2', app])

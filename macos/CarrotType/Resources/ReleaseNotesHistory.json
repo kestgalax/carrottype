@@ -1,6 +1,66 @@
 [
   {
     "schemaVersion": 1,
+    "version": "0.13.0",
+    "build": "38",
+    "date": "2026-12-01",
+    "localizations": {
+      "en": {
+        "summary": "Translate a selection with an optional local Hy-MT3 model, watch real progress while large models download, and apply personal replacements exactly — all without sending your text to a cloud service.",
+        "sections": [
+          {
+            "kind": "new",
+            "items": [
+              {
+                "title": "Hy-MT3 for Translate selection.",
+                "detail": "Hy-MT3 1.8B 4-bit is an optional package of about 1.0 GB in Models. It is used only after you assign it explicitly to a Translate binding, and installing it changes no mode or default. It runs through the existing local cleanup helper and is never selected automatically or used for dictation or Custom. Gemma remains the general model, and translation quality is not guaranteed."
+              },
+              {
+                "title": "Real download progress and a Verifying phase.",
+                "detail": "MLX model downloads now show the bytes the network task has actually received, including before the weight file appears on disk. The percentage never decreases and stays below 100% until the package is validated; SHA-256 and size checks appear as a separate Verifying phase. Cancel, Retry and Delete keep working."
+              },
+              {
+                "title": "Personal exact replacements without an LLM.",
+                "detail": "Add literal Recognized → Insert pairs under Formatting rules. They are applied in Off, Light and model formatting, while code, URLs and email addresses stay protected. Pairs and matching stay on device: the local model never receives the pair list, and a model result that moves or drops a replacement is rejected with a visible fallback."
+              },
+              {
+                "title": "Easier rule editing.",
+                "detail": "Always remove words and Personal replacements are independent full-row sections that start collapsed and open from the whole header. Add one word with Return and manage it as a compact chip, or add a pair in one row; editing, deletion, validation and the existing saved format are preserved."
+              }
+            ]
+          }
+        ]
+      },
+      "ru": {
+        "summary": "Переводите выделенный текст дополнительной локальной моделью Hy-MT3, следите за реальным прогрессом загрузки больших моделей и применяйте личные замены точно — без отправки текста в облако.",
+        "sections": [
+          {
+            "kind": "new",
+            "items": [
+              {
+                "title": "Hy-MT3 для действия «Перевести выделенное».",
+                "detail": "Hy-MT3 1.8B 4-bit — необязательный пакет примерно на 1,0 ГБ в «Моделях». Он используется только после явного назначения привязке «Перевод», а установка ничего не переключает и не меняет по умолчанию. Модель работает через существующий локальный helper очистки, никогда не выбирается автоматически и не используется для диктовки или Custom. Основной общей моделью остаётся Gemma; качество перевода не гарантируется."
+              },
+              {
+                "title": "Реальный прогресс загрузки и фаза проверки.",
+                "detail": "Загрузка MLX-моделей теперь показывает байты, которые действительно получила сетевая задача, в том числе до появления файла весов на диске. Процент не уменьшается и остаётся ниже 100 %, пока пакет не проверен; SHA-256 и размер проверяются в отдельной фазе «Проверка». Отмена, повтор и удаление работают как прежде."
+              },
+              {
+                "title": "Личные точные замены без LLM.",
+                "detail": "В правилах форматирования можно добавить точные пары «Распознаётся → Вставить». Они применяются при Off, Light и модельном форматировании, а код, ссылки и адреса почты остаются защищёнными. Пары и сопоставление не покидают устройство: локальная модель не получает их список, а результат, потерявший или переставивший замену, отклоняется с видимым откатом."
+              },
+              {
+                "title": "Удобнее редактировать правила.",
+                "detail": "«Всегда удалять слова» и «Личные замены» — независимые секции на всю ширину строки: они открываются кликом по всему заголовку и изначально свёрнуты. Слово добавляется по Return и показывается компактной меткой, пара — одной строкой. Редактирование, удаление, проверки и прежний сохранённый формат сохранены."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "schemaVersion": 1,
     "version": "0.12.0",
     "build": "37",
     "date": "2026-11-16",
