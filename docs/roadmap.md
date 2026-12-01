@@ -3,12 +3,32 @@
 ## Current Status
 
 - Status as of: 2026-12-01 (Europe/Moscow).
-- Active work: none for a new version; collect feedback on 0.13.0. AIDOS stays **private maintainer tooling** — no public cross-promo from CarrotType; schema 2 / `contractVersion: 2` / domain specs remain deferred opt-in.
+- Active work: opt-in spoken numbers as digits on a feature branch for PR review (2026-12-01); collect feedback on 0.13.0. AIDOS stays **private maintainer tooling** — no public cross-promo from CarrotType; schema 2 / `contractVersion: 2` / domain specs remain deferred opt-in.
 - Released: **0.13.0 (38)**, tag `v0.13.0` / `95dbb36`, stable/latest since 2026-12-01T09:51:19Z: optional Hy-MT3 Translate-only package, real MLX download progress with a Verifying phase, personal exact replacements without an LLM, and full-row rule editors. Production identity `app.carrottype.macos`; the `CarrotType Test` archive is not published. PR [#43](https://github.com/kestgalax/carrottype/pull/43) merged as `95dbb36`; release [v0.13.0](https://github.com/kestgalax/carrottype/releases/tag/v0.13.0). Previous stable **0.12.0 (37)** / `023242b` (PR [#41](https://github.com/kestgalax/carrottype/pull/41), `f70a976`).
 - Authorized: the owner directly ordered preparation and publication of the stable combined release on 2026-12-01 (version-specific). Independent review requested ADR/notes changes on `b7a5f8c`; they were fixed, and continuation was cleared on green `5be60f7`.
 - Blocked: none.
 - Last verified: PR-head CI `46615871478` and merge-head CI `46617756233` passed; draft and published `verify-update-release.py` gates passed; anonymous public DMG/ZIP/appcast bytes, 0.13.0 (38) feed, enclosure URL/length and both Sparkle signatures match; public DMG is VALID and its app passes deep/strict codesign. Interactive GUI/TCC/microphone/model-download acceptance is not claimed; full evidence is in [release evidence](release-evidence-v0.13.0.md).
 - Next action: collect feedback; no next feature stage selected. Historical mic-priority spec: [Spec](specs/tasks/smart-mic-priority.md), [sheet design](superpowers/specs/2026-11-16-mic-priority-sheet-design.md).
+
+## Opt-in spoken numbers as digits (2026-12-01)
+
+Implemented on `kestgalax/feat/numbers-as-digits` from `main` `28dba81`. `DictationRules` gains
+`numbersAsDigits` (missing key defaults **false**, legacy payloads unchanged). The exact rule runs in
+`DictationFormatting.perform` after explicit word removal and replacement tokenization, before
+Off/Light/model cleanup, and again on the final exact text. Scope is cardinals plus an explicit
+spoken dot marker (`точка`, `dot`, `point`) between parts; adjacent number words without a marker
+convert separately and are never joined into a version (`два три` → `2 3`, not `2.3`/`23`).
+Protected code/URL/email/technical prose and replacement tokens keep `mapProse` boundaries.
+English prose uses FluidAudio `TextNormalizer` when the app links it, with the same built-in
+conservative parser as fallback; Russian uses only the built-in layer because bundled NeMo has no RU.
+Settings → Dictation → Formatting rules shows the toggle and hint in the exact controls.
+
+Verification: `scripts/verify-formatting-rules.sh` (default/legacy decode, RU/EN cardinals and
+scales, dotted chains, no-marker separation, protected prose, idempotence, Off/Light/model ordering,
+pair protection) and `scripts/verify-formatting-app.py` (actual AppState trial: persisted flag, RU
+version, native EN cardinal, Light path, reset default off) pass, along with setup-formatting,
+dictation-reliability and ultra-model checks and an arm64 Debug build. Out of scope: phones,
+currency/dates, STT weights, GigaAM, transform bindings and guessing versions without a spoken dot.
 
 ## Isolated manual-test Debug profile (2026-11-25)
 

@@ -181,6 +181,30 @@ private struct DisclosureProbeView: View {
         precondition(state.formattingTrialOutcome?.exactRulesApplied == true)
         precondition(DictationRules.load(defaults: defaults).lowercaseFirstLetter)
         state.clearFormattingTrial()
+        var numberRules = DictationRules()
+        numberRules.numbersAsDigits = true
+        state.dictationRules = numberRules
+        precondition(DictationRules.load(defaults: defaults).numbersAsDigits)
+        for (input, expected, mode) in [
+            ("Версия четыре точка двадцать", "Версия 4.20", CleanupMode.off),
+            ("I have twenty one apples", "I have 21 apples", CleanupMode.off),
+            ("версия четыре точка двадцать и три", "Версия 4.20 и 3", CleanupMode.light),
+        ] {
+            state.modelManager.selectCleanup(mode)
+            state.runFormattingTrial(input)
+            let numberDeadline = Date().addingTimeInterval(10)
+            while state.isFormattingTrialRunning && Date() < numberDeadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            }
+            precondition(!state.isFormattingTrialRunning && !state.updates.installationGate.isBusy)
+            precondition(state.formattingTrialResult == expected,
+                           "\(mode) numbers trial \(input) → \(state.formattingTrialResult ?? "nil")")
+            precondition(state.formattingTrialOutcome?.exactRulesApplied == true)
+            state.clearFormattingTrial()
+        }
+        state.dictationRules = DictationRules()
+        precondition(!DictationRules.load(defaults: defaults).numbersAsDigits)
+        print("PASS actual numbers-as-digits trial: persisted flag, RU dot version, native EN cardinal, Light first-letter and reset default off")
         var replacementRules = DictationRules()
         replacementRules.replacements = [
             DictationReplacement(id: "p1", trigger: "каррот тайп", replacement: "CarrotType"),

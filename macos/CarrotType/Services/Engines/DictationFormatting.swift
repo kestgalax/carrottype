@@ -43,20 +43,23 @@ enum DictationFormatting {
     ) async throws -> FormattedDictation {
         try Task.checkCancellation()
         let rules = rules.normalized
-        let source = ExactDictationRules.removeWords(text, rules: rules)
+        let removed = ExactDictationRules.removeWords(text, rules: rules)
         // Personal triggers are located before base cleanup/model work and represented by
         // session-only technical tokens. The literal replacement value never enters that work.
-        let matches = ExactDictationRules.replacementMatches(in: source, rules: rules)
-        let marking = ExactDictationRules.markingReplacements(in: source, matches: matches)
-        let markedSource = marking?.text ?? source
+        let matches = ExactDictationRules.replacementMatches(in: removed, rules: rules)
+        let marking = ExactDictationRules.markingReplacements(in: removed, matches: matches)
+        let markedSource = marking?.text ?? removed
+        // Exact number conversion runs before cleanup so every mode and trial sees digits, and
+        // replacement tokens stay protected by the same prose boundaries.
+        let source = rules.numbersAsDigits ? SpokenNumbersToDigits.apply(markedSource) : markedSource
 
         func lightFallback() async throws -> (text: String, actual: CleanupMode) {
             let candidate = try await lightEngine.cleanup(
-                text: markedSource, mode: .light, modelDirectory: nil, instructions: nil)
+                text: source, mode: .light, modelDirectory: nil, instructions: nil)
             try Task.checkCancellation()
             if let marking {
                 return ExactDictationRules.verifies(candidate, marking: marking)
-                    ? (candidate, .light) : (markedSource, .off)
+                    ? (candidate, .light) : (source, .off)
             }
             return (candidate, .light)
         }
@@ -67,10 +70,11 @@ enum DictationFormatting {
             if rules.businessStyle && !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if !mode.usesMLXHelper { style = .unavailable }
                 else if reason != nil { style = .failed }
-                else if wording(cleaned) == wording(markedSource) { style = .unchanged }
+                else if wording(cleaned) == wording(source) { style = .unchanged }
                 else { style = .generated }
             }
-            let exact = ExactDictationRules.apply(cleaned, rules: rules)
+            var exact = ExactDictationRules.apply(cleaned, rules: rules)
+            if rules.numbersAsDigits { exact = SpokenNumbersToDigits.apply(exact) }
             let final: String
             if let marking {
                 // Exact prose controls must not remove/alter tokens; if they somehow do, keep the
@@ -94,7 +98,7 @@ enum DictationFormatting {
         } else {
             do {
                 let cleaned = try await engine.formatDictation(
-                    text: markedSource, mode: mode, modelDirectory: directory,
+                    text: source, mode: mode, modelDirectory: directory,
                     rules: rules.withoutPersonalReplacements)
                 try Task.checkCancellation()
                 if let marking, !ExactDictationRules.verifies(cleaned, marking: marking) {

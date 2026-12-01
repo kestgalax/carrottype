@@ -182,6 +182,81 @@ actor TypedFailureEngine: CleanupEngine {
         precondition(failedStyle.formatting.style == .failed && failedStyle.text == "отчёт")
         print("PASS exact rules: legacy migration, whole words, prose casing, protected literals, terminal punctuation, idempotence, Off/Light/model/fallback/empty and separate style status")
 
+        // Opt-in spoken numbers: exact, deterministic and conservative around dots.
+        var numbers = DictationRules()
+        precondition(!numbers.numbersAsDigits)
+        precondition(ExactDictationRules.apply("Версия четыре точка двадцать", rules: numbers) == "Версия четыре точка двадцать")
+        numbers.numbersAsDigits = true
+        numbers.save(defaults: defaults)
+        precondition(DictationRules.load(defaults: defaults).numbersAsDigits)
+        let numberCases: [(String, String)] = [
+            ("двадцать один", "21"),
+            ("Версия четыре точка двадцать", "Версия 4.20"),
+            ("версия четыре точка двадцать точка ноль точка пятьдесят девять точка один", "версия 4.20.0.59.1"),
+            ("сто двадцать три", "123"),
+            ("две тысячи двадцать шесть", "2026"),
+            ("два три", "2 3"),
+            ("четыре, двадцать", "4, 20"),
+            ("четыре точка двадцать три", "4.23"),
+            ("ноль", "0"),
+            ("один раз", "1 раз"),
+            ("twenty one", "21"),
+            ("One Hundred Twenty Three", "123"),
+            ("version four point twenty", "version 4.20"),
+            ("build four dot twenty", "build 4.20"),
+            ("already 1.2 stays", "already 1.2 stays"),
+            ("`четыре точка двадцать`", "`четыре точка двадцать`"),
+            ("https://example.com/четыре-точка-двадцать и два", "https://example.com/четыре-точка-двадцать и 2"),
+            ("Код `двадцать один` и двадцать один", "Код `двадцать один` и 21"),
+            ("почта user@example.com и два", "почта user@example.com и 2"),
+            ("файл File.Numbers и пять", "файл File.Numbers и 5"),
+            ("четыре точка", "4 точка"),
+            ("точка двадцать", "точка 20"),
+            ("четыре. Точка двадцать", "4. Точка 20"),
+            ("4.20", "4.20"),
+            ("Версия\nчетыре точка двадцать", "Версия\n4.20"),
+        ]
+        func numberFormatting(_ input: String) -> String {
+            let exact = ExactDictationRules.apply(input, rules: numbers)
+            return numbers.numbersAsDigits ? SpokenNumbersToDigits.apply(exact) : exact
+        }
+        for (input, expected) in numberCases {
+            let actual = numberFormatting(input)
+            precondition(actual == expected, "Numbers mismatch: \(input) → \(actual), expected \(expected)")
+            let twice = numberFormatting(actual)
+            precondition(twice == actual, "Numbers must be idempotent: \(input) → \(actual) → \(twice)")
+        }
+        for mode in [CleanupMode.off, .light] {
+            let expected = mode == .off ? "версия четыре точка двадцать" : "Версия четыре точка двадцать"
+            let off = try await DictationFormatting.perform(text: "версия четыре точка двадцать", mode: mode,
+                directory: nil, engine: LightCleanupEngine(), lightEngine: LightCleanupEngine())
+            precondition(off.text == expected && !off.formatting.exactRulesApplied,
+                         "off \(mode) → \(off.text) exact=\(off.formatting.exactRulesApplied)")
+            let onExpected = mode == .off ? "версия 4.20" : "Версия 4.20"
+            let on = try await DictationFormatting.perform(text: "версия четыре точка двадцать", mode: mode,
+                directory: nil, engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: numbers)
+            precondition(on.text == onExpected && on.formatting.exactRulesApplied, "\(mode) \(on.text)")
+        }
+        let numberEngine = RuleEngine()
+        let modelNumbers = try await DictationFormatting.perform(text: "четыре точка двадцать", mode: .gemma,
+            directory: URL(fileURLWithPath: "/fixture"), engine: numberEngine,
+            lightEngine: LightCleanupEngine(), rules: numbers)
+        let modelNumberSource = await numberEngine.source
+        precondition(modelNumberSource == "4.20" && modelNumbers.text == "4.20")
+        var numbersAndPairs = DictationRules()
+        numbersAndPairs.numbersAsDigits = true
+        numbersAndPairs.replacements = [DictationReplacement(id: "pair", trigger: "два ноля", replacement: "00")]
+        let pairNumbers = try await DictationFormatting.perform(text: "два ноля и три", mode: .off, directory: nil,
+            engine: LightCleanupEngine(), lightEngine: LightCleanupEngine(), rules: numbersAndPairs)
+        precondition(pairNumbers.text == "00 и 3", pairNumbers.text)
+        var priorNumbersPayload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(numbers)) as! [String: Any]
+        priorNumbersPayload.removeValue(forKey: "numbersAsDigits")
+        priorNumbersPayload.removeValue(forKey: "replacements")
+        let priorNumbers = try JSONDecoder().decode(DictationRules.self,
+            from: JSONSerialization.data(withJSONObject: priorNumbersPayload))
+        precondition(!priorNumbers.numbersAsDigits && priorNumbers.numbersAsDigits == DictationRules().numbersAsDigits)
+        print("PASS numbers as digits: default off, RU/EN cardinals/scales, explicit dot chains, adjacent values stay separate, protected prose, idempotence, Off/Light/model ordering, pair protection and legacy default")
+
         // Personal replacements: persistence, validation, matching, exact RHS and marker safety.
         let replacementsJSON: [String: Any] = [
             "removeFillers": false, "paragraphs": true, "customRules": "keep mine", "removedWords": "ну",
