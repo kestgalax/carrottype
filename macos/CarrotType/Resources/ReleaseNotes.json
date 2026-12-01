@@ -1,74 +1,56 @@
 {
   "schemaVersion": 1,
-  "version": "0.12.0",
-  "build": "37",
-  "date": "2026-11-16",
+  "version": "0.13.0",
+  "build": "38",
+  "date": "2026-12-01",
   "localizations": {
     "en": {
-      "summary": "Microphones now form an ordered priority list: dictation fails over to the next usable mic when your interface is unplugged and returns to it when it reconnects.",
+      "summary": "Translate a selection with an optional local Hy-MT3 model, watch real progress while large models download, and apply personal replacements exactly — all without sending your text to a cloud service.",
       "sections": [
         {
           "kind": "new",
           "items": [
             {
-              "title": "Ordered microphone priority with automatic failover.",
-              "detail": "Every microphone you keep in the list stays there in order. Dictation uses the first usable entry, so a disconnected USB interface or headset keeps its place and becomes active again when it reconnects. The menu microphone picker moves the chosen device to the front instead of overwriting a single saved value. An existing single-microphone choice migrates once into a one-entry list."
+              "title": "Hy-MT3 for Translate selection.",
+              "detail": "Hy-MT3 1.8B 4-bit is an optional package of about 1.0 GB in Models. It is used only after you assign it explicitly to a Translate binding, and installing it changes no mode or default. It runs through the existing local cleanup helper and is never selected automatically or used for dictation or Custom. Gemma remains the general model, and translation quality is not guaranteed."
             },
             {
-              "title": "A compact microphone row and a priority sheet.",
-              "detail": "Dictation and Setup show only the active microphone plus Configure…; the full ordered list opens in a native Settings sheet where rows are dragged into a new order. Each row shows whether the device is active, the system default or unavailable, and edits apply immediately without a separate Save. Setup keeps permissions, the optional meter and the experimental unmute switch."
-            }
-          ]
-        },
-        {
-          "kind": "improved",
-          "items": [
-            {
-              "title": "First run chooses a microphone that actually captures.",
-              "detail": "When no priority is saved yet, the first entry is seeded with the built-in microphone instead of a virtual or Continuity device, so the first dictation is not routed to a silent input. Wave Link virtual mixes count as usable only while physical Wave hardware is present, and disconnected entries keep their remembered names."
+              "title": "Real download progress and a Verifying phase.",
+              "detail": "MLX model downloads now show the bytes the network task has actually received, including before the weight file appears on disk. The percentage never decreases and stays below 100% until the package is validated; SHA-256 and size checks appear as a separate Verifying phase. Cancel, Retry and Delete keep working."
             },
             {
-              "title": "Settings keeps focus after a microphone permission prompt.",
-              "detail": "While Settings is open, CarrotType temporarily joins the normal app activation cycle, so the microphone permission sheet returns focus to the window instead of leaving it behind other apps. The app returns to menu-bar-only activation when Settings closes."
+              "title": "Personal exact replacements without an LLM.",
+              "detail": "Add literal Recognized → Insert pairs under Formatting rules. They are applied in Off, Light and model formatting, while code, URLs and email addresses stay protected. Pairs and matching stay on device: the local model never receives the pair list, and a model result that moves or drops a replacement is rejected with a visible fallback."
             },
             {
-              "title": "A microphone change never interrupts dictation.",
-              "detail": "Plugging or unplugging a device re-resolves the active microphone only while CarrotType is idle. A dictation or setup trial keeps the device captured at start for the recorder, live draft, meter and Wave Link unmute, and the new preference applies from the next session."
+              "title": "Easier rule editing.",
+              "detail": "Always remove words and Personal replacements are independent full-row sections that start collapsed and open from the whole header. Add one word with Return and manage it as a compact chip, or add a pair in one row; editing, deletion, validation and the existing saved format are preserved."
             }
           ]
         }
       ]
     },
     "ru": {
-      "summary": "Микрофоны теперь собраны в список приоритета: диктовка переходит на следующий рабочий микрофон, когда интерфейс отключён, и возвращается к нему после подключения.",
+      "summary": "Переводите выделенный текст дополнительной локальной моделью Hy-MT3, следите за реальным прогрессом загрузки больших моделей и применяйте личные замены точно — без отправки текста в облако.",
       "sections": [
         {
           "kind": "new",
           "items": [
             {
-              "title": "Приоритет микрофонов с автоматическим переключением.",
-              "detail": "Каждый микрофон, добавленный в список, остаётся в нём на своём месте. Диктовка использует первую рабочую запись, поэтому отключённый USB-интерфейс или гарнитура сохраняют место и снова становятся активными после подключения. Выбор микрофона в меню перемещает устройство в начало списка, а не перезаписывает единственное сохранённое значение. Прежний одиночный выбор один раз переносится в список из одной записи."
+              "title": "Hy-MT3 для действия «Перевести выделенное».",
+              "detail": "Hy-MT3 1.8B 4-bit — необязательный пакет примерно на 1,0 ГБ в «Моделях». Он используется только после явного назначения привязке «Перевод», а установка ничего не переключает и не меняет по умолчанию. Модель работает через существующий локальный helper очистки, никогда не выбирается автоматически и не используется для диктовки или Custom. Основной общей моделью остаётся Gemma; качество перевода не гарантируется."
             },
             {
-              "title": "Компактная строка микрофона и окно приоритета.",
-              "detail": "В «Диктовке» и «Настройке» виден только активный микрофон и кнопка «Настроить…»; полный упорядоченный список открывается в нативном окне настроек, где строки перетаскиваются в нужном порядке. Для каждой строки показано, активна ли она, является ли устройством по умолчанию или недоступна, а изменения применяются сразу, без отдельного сохранения. В «Настройке» остаются разрешения, необязательный индикатор и экспериментальное снятие mute."
-            }
-          ]
-        },
-        {
-          "kind": "improved",
-          "items": [
-            {
-              "title": "При первом запуске выбирается микрофон, который действительно пишет.",
-              "detail": "Если приоритет ещё не сохранён, первой записью становится встроенный микрофон, а не виртуальное устройство или микрофон Continuity, поэтому первая диктовка не уходит в тишину. Виртуальные микширования Wave Link считаются рабочими только при подключённом физическом оборудовании Wave, а отключённые записи сохраняют запомненные названия."
+              "title": "Реальный прогресс загрузки и фаза проверки.",
+              "detail": "Загрузка MLX-моделей теперь показывает байты, которые действительно получила сетевая задача, в том числе до появления файла весов на диске. Процент не уменьшается и остаётся ниже 100 %, пока пакет не проверен; SHA-256 и размер проверяются в отдельной фазе «Проверка». Отмена, повтор и удаление работают как прежде."
             },
             {
-              "title": "Настройки сохраняют фокус после запроса доступа к микрофону.",
-              "detail": "Пока настройки открыты, CarrotType временно входит в обычный цикл активации приложений, поэтому системное окно доступа к микрофону возвращает фокус окну приложения, а не оставляет его позади других программ. После закрытия настроек приложение снова работает только в строке меню."
+              "title": "Личные точные замены без LLM.",
+              "detail": "В правилах форматирования можно добавить точные пары «Распознаётся → Вставить». Они применяются при Off, Light и модельном форматировании, а код, ссылки и адреса почты остаются защищёнными. Пары и сопоставление не покидают устройство: локальная модель не получает их список, а результат, потерявший или переставивший замену, отклоняется с видимым откатом."
             },
             {
-              "title": "Смена микрофона не прерывает диктовку.",
-              "detail": "Подключение и отключение устройств пересчитывает активный микрофон только когда CarrotType не занят. Диктовка или пробная запись используют устройство, зафиксированное при старте, для записи, живого черновика, индикатора и снятия mute Wave Link, а новый приоритет применяется со следующей сессии."
+              "title": "Удобнее редактировать правила.",
+              "detail": "«Всегда удалять слова» и «Личные замены» — независимые секции на всю ширину строки: они открываются кликом по всему заголовку и изначально свёрнуты. Слово добавляется по Return и показывается компактной меткой, пара — одной строкой. Редактирование, удаление, проверки и прежний сохранённый формат сохранены."
             }
           ]
         }

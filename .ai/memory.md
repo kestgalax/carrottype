@@ -2,6 +2,19 @@
 
 Project memory lives in repository artifacts — not in chat transcripts.
 
+## 0.13.0 combined translation/replacements release — 2026-12-01
+
+The owner directly ordered a stable release of combined product commit `b5ac24a` (R7 history plus
+the five exact-replacement commits) on a new worktree from published `origin/main` `5605671`.
+Stable was 0.12.0 (37), so the next free feature version is **0.13.0 (38)**. The release ships the
+optional Hy-MT3 Translate-only package, real MLX URLSession download progress and a Verifying phase,
+personal exact replacements that never reach an LLM, and the full-row removed-words/replacement
+editors. The production Release keeps `app.carrottype.macos`, the stable feed and the committed
+Sparkle key; the isolated `CarrotType Test` profile/archive is not released. Release notes are
+0.13.0 RU/EN with 0.12.0 archived unchanged into `ReleaseNotesHistory.json` (38 is current; history
+37…27 is contiguous). Verification, artifact hashes and publication status are in
+`docs/release-evidence-v0.13.0.md` and `docs/github-release-notes-v0.13.0.md`.
+
 ## Optional Hy-MT3 Translate-only package — 2026-11-25
 
 Maintainer requested a separate test build that can translate a selection with Hy-MT3. Isolated
